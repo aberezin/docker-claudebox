@@ -7,8 +7,10 @@
 # recreated container's `--continue` was REFUSED ("moved to a background session
 # … registered from another machine or container"), and the fallback started a
 # fresh session whose TUI cleared the refusal off the screen, so a 99 MB
-# conversation looked lost. With nothing to continue, `--continue` exits 0
-# (CLI 2.1.319 and 2.1.326), so the fallback only ever hid real failures.
+# conversation looked lost. #128 assumed "with nothing to continue, `--continue`
+# exits 0". That's true for -p only: INTERACTIVE --continue exits 1 with "No
+# conversation found to continue", so a new project's first start failed (#156).
+# The entrypoint now skips --continue when it can be sure there's no session.
 #
 # Takes the interactive command string straight out of entrypoint.sh and runs it
 # under `bash -c` with a stub `claude`, so it needs no image and no API.
@@ -109,6 +111,55 @@ else
     [ -z "$(_last_session_id)" ] && ok "no transcripts → no id (the hint falls back to the placeholder)" || bad "id from an empty dir"
     : > "$d/old-1111.jsonl"; touch -d '2 hours ago' "$d/old-1111.jsonl"; : > "$d/new-2222.jsonl"
     [ "$(_last_session_id)" = "new-2222" ] && ok "the newest transcript's id, under Claude's slug for the path" || bad "wrong id: '$(_last_session_id)'"
+fi
+
+# 3b. #156: --continue is skipped only when there is surely no session.
+awk '/^\t_workspace_has_no_session\(\) \{/,/^\t\}/' "$EP" | sed "s#/home/claude/.claude#$tmp/n#g" > "$tmp/nosess.sh"
+if ! grep -q '_workspace_has_no_session()' "$tmp/nosess.sh"; then
+    bad "couldn't extract _workspace_has_no_session from entrypoint.sh: the #156 cases would test nothing"
+else
+    # WORKSPACE_DIR is read by the sourced helper.
+    # shellcheck disable=SC2034,SC1091
+    nosess() { ( WORKSPACE_DIR="$1"; . "$tmp/nosess.sh"; _workspace_has_no_session ); }
+    local P="$tmp/n/projects" short="/u/new_proj" long
+    long="/Users/someone/$(printf 'deep/%.0s' $(seq 1 25))workspace"   # slug > 100 chars
+    nosess "$short" && ok "no projects dir at all (a brand-new project) → no session, --continue skipped" \
+        || bad "brand-new project read as having a session"
+    mkdir -p "$P/-u-new-proj"
+    nosess "$short" && ok "its transcript dir exists but holds no *.jsonl → no session" || bad "empty dir read as a session"
+    : > "$P/-u-new-proj/abc.jsonl"
+    ! nosess "$short" && ok "a transcript for this workspace → session, --continue kept" || bad "existing session missed"
+    nosess "$long" && ok "a long path with nothing under its prefix → no session" || bad "long path, nothing there, read as a session"
+    local lslug; lslug="$(printf '%s' "$long" | sed 's/[^a-zA-Z0-9]/-/g')"
+    mkdir -p "$P/${lslug:0:100}-h4sh"; : > "$P/${lslug:0:100}-h4sh/x.jsonl"
+    ! nosess "$long" && ok "a long path whose name claude may have shortened (shared 100-char prefix + hash) → treated as a session, --continue kept" \
+        || bad "a possibly-shortened transcript dir was ignored: this would start a fresh conversation over a real one (#128)"
+fi
+
+# 3c. #156's branch: no session → claude WITHOUT --continue, said once; and it
+#     sits after the no-continue file check and before the --continue launch.
+local nline
+# The $CMD below is literal text to find, not an expansion.
+# shellcheck disable=SC2016
+nline="$(grep -n 'elif _workspace_has_no_session; then' "$EP" | cut -d: -f1)"
+if [ -z "$nline" ]; then
+    bad "the #156 branch (elif _workspace_has_no_session) is missing from entrypoint.sh"
+else
+    local nassign ncmd
+    nassign="$(sed -n "$((nline + 1)),$((nline + 5))p" "$EP" | grep -m1 'CMD="\$CMD && exec claude' | sed 's/^[[:space:]]*//')"
+    # Read by the eval'd assignment.
+    # shellcheck disable=SC2034
+    ncmd="$( local CMD="true" SYSTEM_HINT_FLAG="" INTERACTIVE_EXTRA="'--remote-control'"; eval "$nassign"; printf '%s' "$CMD" )"
+    : > "$tmp/log"
+    out="$(STUB_RC=0 STUB_LOG="$tmp/log" PATH="$tmp/bin:$PATH" bash -c "$ncmd" 2>&1)"; rc=$?
+    [ "$rc" -eq 0 ] && grep -q -- '--remote-control' "$tmp/log" && ! grep -q -- '--continue' "$tmp/log" \
+        && ok "no session → claude runs WITHOUT --continue, the user's args kept" || bad "#156 branch ran: $(cat "$tmp/log") rc=$rc"
+    sed -n "${nline},$((nline + 4))p" "$EP" | grep -q 'no earlier conversation in this workspace, starting a new one (#156)' \
+        && ok "and it says so on one line" || bad "the #156 branch starts fresh silently"
+    local fline; fline="$(grep -n 'if \[ -f "\$NO_CONTINUE_FILE" \]' "$EP" | cut -d: -f1)"
+    [ -n "$fline" ] && [ "$fline" -lt "$nline" ] && [ "$nline" -lt "$line" ] \
+        && ok "order: no-continue file, then the #156 check, then the --continue launch" \
+        || bad "branch order wrong: no-continue=$fline #156=$nline continue=$line"
 fi
 
 # 4. The stale-registration prune (proven on 2026-11-17: with a dead

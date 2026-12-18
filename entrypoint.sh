@@ -1693,8 +1693,9 @@ elif [ $# -gt 0 ]; then
 	else
 		ESCAPED_ARGS=$(printf '%q ' "$@")
 		dbg "mode: programmatic (first run), args: $ESCAPED_ARGS"
-		# #128: no `|| exec claude` fallback. `--continue` with nothing to
-		# continue exits 0 (checked on CLI 2.1.319 here and 2.1.326 on macOS),
+		# #128: no `|| exec claude` fallback. In -p mode `--continue` with nothing
+		# to continue exits 0 (checked on CLI 2.1.319 here and 2.1.326 on macOS;
+		# re-checked 2026-12-18, rc 0). Interactive differs, see #156 below),
 		# so the fallback only ever fired on a REAL failure, and replaced the
 		# reason with a fresh, unrelated run. The subsequent-run path above never
 		# had one. A refusal now reaches the caller as claude's own stderr + rc.
@@ -1780,6 +1781,27 @@ else
 		d="/home/claude/.claude/projects/$(printf '%s' "$WORKSPACE_DIR" | sed 's/[^a-zA-Z0-9]/-/g')"
 		f="$(ls -t "$d"/*.jsonl 2>/dev/null | head -1)"
 		[ -n "$f" ] && basename "$f" .jsonl
+	}
+	# #156: true only when we can be SURE this workspace has no conversation
+	# yet. Interactive `claude --continue` with nothing to continue prints "No
+	# conversation found to continue" and exits 1 (CLI 2.1.319), so a brand-new
+	# project's first start failed. Judged on the directory claude keeps this
+	# workspace's transcripts in (same slug as _last_session_id). ~/.claude is
+	# per project, so projects/ holds only this workspace's history. Erring
+	# towards "there may be one" just keeps --continue, i.e. today's behaviour
+	# with any failure visible; erring the other way would silently start a
+	# fresh conversation, which is #128's "conversation looked lost". Hence:
+	# a long slug may have been shortened by claude (with a hash appended), so
+	# for one over 100 characters any directory sharing its first 100 counts
+	# as a possible session.
+	_workspace_has_no_session() {
+		local slug p="/home/claude/.claude/projects"
+		slug="$(printf '%s' "$WORKSPACE_DIR" | sed 's/[^a-zA-Z0-9]/-/g')"
+		compgen -G "$p/$slug/*.jsonl" >/dev/null && return 1
+		if [ "${#slug}" -gt 100 ]; then
+			compgen -G "$p/${slug:0:100}*/*.jsonl" >/dev/null && return 1
+		fi
+		return 0
 	}
 	# #128: drop session registrations left by a PREVIOUS container. Claude Code
 	# registers each running session in ~/.claude/sessions/<pid>.json with a
@@ -1868,6 +1890,11 @@ else
 		rm -f "$NO_CONTINUE_FILE"
 		dbg "no-continue flag set, skipping --continue"
 		CMD="$CMD && exec claude --dangerously-skip-permissions $SYSTEM_HINT_FLAG $INTERACTIVE_EXTRA"
+	elif _workspace_has_no_session; then
+		# #156: nothing to continue, so don't ask for it: interactive
+		# --continue would exit 1 with "No conversation found to continue".
+		echo "dridock: no earlier conversation in this workspace, starting a new one (#156)" >&2
+		CMD="$CMD && exec claude --dangerously-skip-permissions $SYSTEM_HINT_FLAG $INTERACTIVE_EXTRA"
 	elif _has_resume "$INTERACTIVE_EXTRA"; then
 		# `dridock start --resume <id>` (the remedy printed below): --resume and
 		# --continue together are contradictory; --resume is the explicit ask.
@@ -1878,8 +1905,10 @@ else
 		# REFUSED after a container recreate ("moved to a background session …
 		# registered from another machine or container"), and the fallback
 		# started a fresh session whose TUI cleared the refusal off the screen:
-		# the conversation looked lost. With nothing to continue, `--continue`
-		# exits 0, so the fallback only ever hid real failures. Now claude's own
+		# the conversation looked lost. The fallback was removed and a refusal
+		# now stays visible. (#128 also assumed that with nothing to continue,
+		# `--continue` exits 0. That's true for -p only; interactive exits 1, and
+		# the branch above now handles that case, #156.) Now claude's own
 		# message stays on screen, and a non-zero exit adds how to get the
 		# conversation back, naming its id. Not for 130 (Ctrl-C), 137 (killed,
 		# e.g. OOM) or 143 (SIGTERM): those aren't refusals, and the hint would
