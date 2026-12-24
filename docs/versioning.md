@@ -116,11 +116,13 @@ below runs against the exact commit that will be tagged, with the new version in
    builds the minimal `:test` image before the first test runs; on the `docker` backend
    (in-container) it only builds the image — confirmed from that side by its own setup line,
    `docker backend: building the test image on the ambient daemon (no test VM)...` — which is why
-   this step is cheap for Bear and not for Arfy. Measured on one Mac across 6.1.0, 6.1.1 and
-   6.1.2: **299s, 75s, 73s, 71s, 299s, 65s**. It is **bimodal** — about 70 seconds or about five
-   minutes, with nothing in between — and **the cause is not established**: the two slow runs were
-   299s to the second, which looks like something waiting out a fixed timeout rather than a
-   variable cost. Expect one of the two durations, nearly all of it silent. **It has not hung.**
+   this step is cheap for Bear and not for Arfy. Seven runs across 6.1.0, 6.1.1 and 6.1.2, sorted:
+   **65s, 71s, 73s, 75s, 139s, 299s, 299s**. Most take **65-75s**; the outliers are **139s and
+   299s**, and **the cause is not established**: the two slowest were 299s to the second, which
+   looks like something waiting out a fixed timeout rather than a variable cost — but 139s fits
+   neither that nor the fast group. Expect anywhere in 65-299s, nearly all of it silent. **It has
+   not hung.** All seven are from **one** Mac and two macOS accounts, so this describes that host,
+   not the sweep: another machine could be tighter or worse.
 
    **To find out which step it is**, on the next slow run: `setup()` prints two lines before the
    first test (`tests/common.sh:221,227`) — `creating throwaway test VM (cb-cbxtest)...` then
@@ -133,7 +135,9 @@ below runs against the exact commit that will be tagged, with the new version in
    `~/.colima/_lima/colima-cb-cbxtest/ha.stderr.log` read **before** `cleanup()` deletes the
    profile, is where to look. (#148 replaced "takes seconds" with a range; #154 removed the
    "slowest was the first run of the day" explanation, which the fifth run contradicted at exactly
-   the same 299s.)
+   the same 299s; #164 dropped "bimodal", which the seventh run contradicted with a 139s between
+   the two groups — each of these described a pattern drawn from too few points, so the text now
+   gives the spread and leaves the shape alone.)
 
    ```sh
    DOCKER_FILES="test_api.sh test_build.sh test_cron.sh test_cron_telegram.sh \

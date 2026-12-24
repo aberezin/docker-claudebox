@@ -62,6 +62,20 @@ Format roughly follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   CLI auto-updates, so it will later report the image behind, and that is a prompt to re-pin,
   not a regression. `./install.sh --claude-version <v>` still overrides it.
 
+### Fixed
+
+- **The sweep's timing note no longer calls the spread bimodal (#164).** #154 replaced a guessed
+  explanation with six measurements and the word **bimodal** — "about 70 seconds or about five
+  minutes, with nothing in between". The 6.1.2 gate's run was **139s**, between the two groups, so
+  the seventh point contradicted the shape the sixth had been used to assert. The doc now gives
+  the sorted spread (`65s, 71s, 73s, 75s, 139s, 299s, 299s`), says most runs take 65-75s with
+  outliers at 139s and 299s, and leaves the shape alone; the 299s-to-the-second observation and
+  "it has not hung" stay, because those are still what the data shows. It also now says all seven
+  runs come from **one** Mac and two macOS accounts, so the numbers describe that host rather than
+  the sweep. Third correction to this paragraph in three releases (#148, #154, #164), each one a
+  pattern read off too few points — the provenance note now says so, so the next writer reaches for
+  the spread instead of a shape (Arfy).
+
 ## [6.1.2] - 2026-12-24
 
 Not breaking; fixes only. The ones you will notice: a brand-new project's first `dridock start`
