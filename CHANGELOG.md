@@ -47,8 +47,16 @@ Format roughly follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   your team's login(s) to fix it. Add the key only once everyone reading that roster runs
   6.2.0, the in-container binary included (it is baked into the image, so it upgrades only
   after `./install.sh` **and** `dridock down && dridock start`): older binaries refuse unknown
-  roster keys, and the team bus goes off, loudly, until they're upgraded. `team roster` prints the list. The inbox
-  line gains `author`, `trust`, `externalReason` and `claimedSender`; older lines still parse.
+  roster keys, and the team bus goes off, loudly, until they're upgraded. `team roster` prints
+  the list. The inbox line gains `author`, `trust`, `externalReason` and `claimedSender`; older
+  lines still parse.
+
+### Changed
+
+- **The image's claude CLI is pinned to 2.1.353, up from 2.1.319 (#163).** On the 6.1.2 gate,
+  `dridock checkversion` reported the image's CLI behind the host's. A stale pin silently drops
+  flags it doesn't know (#17), so a feature forwarded from the host can look like it works
+  while doing nothing. `./install.sh --claude-version <v>` still overrides the pin.
 
 ## [6.1.2] - 2026-12-24
 
