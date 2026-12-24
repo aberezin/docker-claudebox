@@ -57,9 +57,10 @@ Format roughly follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `dridock checkversion` reported the image's CLI behind the host's. A stale pin silently drops
   flags it doesn't know (#17), so a feature forwarded from the host can look like it works
   while doing nothing. 2.1.358 was the `latest` channel on 2026-12-24 (`stable` was 2.1.352).
-  The pin is a version chosen and checked at build time, not one that tracks the host: the host
-  CLI auto-updates, so `checkversion` will report it behind again, and that is a prompt to
-  re-pin, not a regression. `./install.sh --claude-version <v>` still overrides it.
+  The pin is a version chosen and checked at build time, not one that tracks the host. Against a
+  host on 2.1.353 `checkversion` starts with a notice (image ahead, nothing to fix); the host
+  CLI auto-updates, so it will later report the image behind, and that is a prompt to re-pin,
+  not a regression. `./install.sh --claude-version <v>` still overrides it.
 
 ## [6.1.2] - 2026-12-24
 
