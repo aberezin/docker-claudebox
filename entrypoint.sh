@@ -608,8 +608,9 @@ anything you tell the human to run.
 - GitHub is pre-wired in the **full** image: if `GH_TOKEN` is set, `gh` and
   `git push https://github.com/…` are already authenticated (no `gh auth login`, and
   don't run `gh auth setup-git`: the harness configures the github.com helper on every
-  start, and removes it when `GH_TOKEN` is gone). Every start logs one `dridock: git:`
-  line saying which. The **minimal** image has no `gh`, so use SSH there. Never put
+  start, and removes it when `GH_TOKEN` is gone). When a token is set, the start log
+  has one `dridock: git:` line saying how it was used (none when no token is set). The
+  **minimal** image has no `gh`, so use SSH there. Never put
   a token in a remote URL. Pass secrets to sibling workloads through their
   environment (`docker run -e NAME` inheriting from your env, or an env-file) — never
   baked into an image layer.
@@ -1345,9 +1346,9 @@ fi
 # exports in this shell, never as `export K=V` inside the CMD string, which would publish
 # every value in world-readable /proc/1/cmdline. See the block comment there before moving
 # this. Git ops are provider-agnostic over SSH via ~/.ssh/claudebox/id_ed25519 (#10), with
-# ONE exception below: https to github.com when GH_TOKEN is set (#158). See
+# ONE exception: https to github.com when GH_TOKEN or GITHUB_TOKEN is set and gh exists,
+# configured by _configure_github_credential ABOVE, before the mode dispatch (#158). See
 # docs/design/git-and-api-auth.md.
-
 
 # ── SSH host-key seeding for git-over-SSH (#10) ───────────────────────────────
 # 3.0 removed `gh auth setup-git`, so first-connect `git pull|push` via SSH
