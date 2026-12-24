@@ -62,6 +62,21 @@ Format roughly follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   CLI auto-updates, so it will later report the image behind, and that is a prompt to re-pin,
   not a regression. `./install.sh --claude-version <v>` still overrides it.
 
+### Added
+
+- **A test now checks that the CHANGELOG mentions every issue worked on since the last tag
+  (#165).** #156 merged with no entry at all, and nothing noticed — Bear caught it reading back
+  over his own merge. `tests/test_changelog_complete.sh` reads the commit *subjects* in
+  `<last tag>..HEAD`, takes the issue each one claims in its conventional scope (`fix(#153):`),
+  and requires that number somewhere in `[Unreleased]`. It asserts presence of the number and
+  nothing else: an entry that describes the wrong thing still passes, so the reviewer still
+  reads it. A citation is not a claim — a trailing `(#84)`, `per Bear #49`, `closes #47` and a
+  body's "same class as #30" are all ignored, because demanding an entry for a cited issue would
+  go red while every rule was followed. A range it cannot compute (shallow clone, tags not
+  fetched) is a loud skip, never a pass. Two of its cases replay the real #156 regression: at the
+  tree that shipped without the entry it reports `156`, and at the commit that added the entry it
+  reports nothing (Arfy).
+
 ### Fixed
 
 - **git no longer refuses the workspace with "detected dubious ownership" (#153).** On a
