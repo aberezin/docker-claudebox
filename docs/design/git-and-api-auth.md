@@ -91,12 +91,17 @@ persists it to a per-container sidecar that the entrypoint re-reads on each star
   the root read another uid. The ownership check guards against another *user* owning a
   repo you enter, and the container is single-user and is the isolation boundary, so
   trusting every path is safe here. In git's words, `*` "completely opt[s] out of this
-  security check": it isn't scoped trust.
+  security check": it isn't scoped trust. What that gives up: the check stops git from
+  reading config or running hooks from a repo another user owns. With `*`, git does both
+  for any repo reachable in the container, `DRIDOCK_MOUNT_*` paths included. That is the
+  same trust the harness already gives the workspace it runs code from.
   - **It's `*`, not `$ws` plus `$ws/*`:** the image's git (2.43, ubuntu 24.04) matches only
     an exact path or a bare `*`. The trailing `/*` form came in a later git. On 2.43 the
     scoped pair still refuses every nested repo.
   - **Writes:** check-then-add, so a start adds nothing when the entry is there, and other
     entries are kept. One `dridock: git:` line says when it was added.
+  - **When:** as root, before `init.d` and before every mode starts, so an init script
+    that runs git is covered too.
   - **What it doesn't do:** it doesn't make the presented owner stable. Anything else that
     reads ownership is unaffected.
   - **The git version:** the trailing `/*` form arrived in git **2.46**. If the base image

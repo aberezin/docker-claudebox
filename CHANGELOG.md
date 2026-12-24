@@ -68,7 +68,7 @@ Format roughly follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   virtiofs share the workspace's presented owner changes during a session (501, 0 and 1000 on
   one root, #143). `claude` runs as 1000 (#147), so git refused whenever the root read another
   uid, then worked again seconds later. The entrypoint now sets `safe.directory = *` in
-  `/etc/gitconfig`, once, before every mode starts. It's `*` because the image's git (2.43)
+  `/etc/gitconfig`, once, before `init.d` scripts run and before every mode starts. It's `*` because the image's git (2.43)
   doesn't support the `dir/*` form, so a scoped entry would leave nested repos refusing. The
   container is single-user and is the isolation boundary. The presented owner still changes;
   git just stops caring.

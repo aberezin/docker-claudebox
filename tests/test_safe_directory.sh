@@ -79,6 +79,8 @@ local out2; runfn >/dev/null; out2="$(runfn)"
 #    not a nested repo on this git. If a future git honours `/*`, this case is
 #    the one that says the comment's reason has gone stale (it then reports the
 #    pair as sufficient, and the `*` choice can be revisited).
+#    This case REPORTS and must never fail, so both branches call ok on purpose:
+#    failing would assert which git the environment ships (#149, #152).
 printf '[safe]\n\tdirectory = %s\n\tdirectory = %s/*\n' "$ws" "$ws" > "$sys"
 if [[ "$(foreign "$ws/nested")" == *dubious* ]]; then
     ok "\$ws + \$ws/* still refuses a nested repo on git $(git --version | awk '{print $3}'), which is why the entry is *"
@@ -105,15 +107,26 @@ else
 fi
 chmod 700 "$ro"
 
-# 6. Structure: called once, at top level, BEFORE the mode dispatch's first
-#    exec, so API/Telegram/cron get it too (#158's placement lesson). Root
-#    phase: nothing of it inside CMD.
-local lcall lexec
+# 6. Structure: defined, then called once at top level, BEFORE init.d (a
+#    first-create init script may run git in the workspace) and before the mode
+#    dispatch's first exec (#158's placement lesson). The definition is checked
+#    too: bash can't call a function it hasn't reached, so moving the call up
+#    alone would be "command not found" on every start. Not inside CMD.
+local ldef lcall linit lexec
+ldef="$(grep -nE '^_configure_safe_directory\(\)' "$EP" | cut -d: -f1)"
 lcall="$(grep -nE '^_configure_safe_directory$' "$EP" | cut -d: -f1)"
+linit="$(grep -nE '^INIT_MARKER=' "$EP" | cut -d: -f1)"
 lexec="$(grep -nE '^[[:space:]]*exec setpriv' "$EP" | head -1 | cut -d: -f1)"
-[ "$(grep -cE '^_configure_safe_directory$' "$EP")" -eq 1 ] && [ -n "$lcall" ] && [ -n "$lexec" ] && [ "$lcall" -lt "$lexec" ] \
-    && ok "called once, before the first exec (line $lexec), so every mode gets it" \
-    || bad "placement: call=$lcall first-exec=$lexec"
+[[ "$ldef" =~ ^[0-9]+$ && "$lcall" =~ ^[0-9]+$ && "$linit" =~ ^[0-9]+$ && "$lexec" =~ ^[0-9]+$ ]] \
+    && ok "found one definition, one call, one init.d block and the first exec" \
+    || bad "couldn't locate them once each: def='$ldef' call='$lcall' init.d='$linit' first-exec='$lexec'"
+[ "${ldef:-0}" -lt "${lcall:-0}" ] 2>/dev/null \
+    && ok "defined (line $ldef) before it is called (line $lcall)" || bad "called at '$lcall' but defined at '$ldef'"
+[ "${lcall:-0}" -lt "${linit:-0}" ] 2>/dev/null \
+    && ok "called before init.d (line $linit), so a first-create init script using git is covered" \
+    || bad "called at '$lcall', after init.d ('$linit'): a first-create init script using git still hits the refusal"
+[ "${lcall:-0}" -lt "${lexec:-0}" ] 2>/dev/null \
+    && ok "called before the first exec (line $lexec), so every mode gets it" || bad "called at '$lcall', first exec at '$lexec'"
 grep -qE 'CMD="\$CMD.*safe\.directory' "$EP" \
     && bad "safe.directory is configured inside CMD (runs as claude, can't write /etc/gitconfig)" \
     || ok "nothing safe.directory-related is appended to CMD"

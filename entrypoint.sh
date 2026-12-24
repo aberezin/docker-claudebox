@@ -999,6 +999,62 @@ dbg "settings.json: permissions.defaultMode = bypassPermissions"
 chown -R claude:claude "$CLAUDE_CONFIG_DIR"
 dbg ".claude.json done"
 
+# >>> safe_directory (#153) -- tests/test_safe_directory.sh runs this block
+# git trusts every repo in the container, whatever owner a mount presents.
+#
+# WHY (#153): on virtiofs the workspace root's PRESENTED owner moves with guest
+# activity (#143): measured 501, 0 and 1000 on one root within one session, while
+# test containers bind-mounted paths under it. claude runs as 1000 (#147), so in
+# every window where the root reads another uid, git refuses with "detected dubious
+# ownership" and recovers seconds later. safe.directory skips that ownership check,
+# so the flip stops mattering to git. It does NOT make the presented owner stable;
+# anything else that reads ownership is untouched.
+#
+# WHAT `*` IS, in git's own words: it "completely opt[s] out of this security
+# check". It is NOT a scoped trust: every path in the container is trusted.
+# That's safe HERE because the check guards against another USER owning a repo you
+# enter, and this container is single-user and is itself the isolation boundary
+# (the same reason --dangerously-skip-permissions is always passed).
+# WHY not "$ws" + "$ws/*": the trailing `/*` form arrived in git 2.46
+# (Documentation/config/safe.txt: absent in v2.45.0, present in v2.46.0). This
+# image's git is 2.43 (ubuntu 24.04), which matches only an exact path or a bare
+# `*`, so the pair admits the workspace and refuses every nested repo (measured
+# with GIT_TEST_ASSUME_DIFFERENT_OWNER=1). Revisit if the base image reaches 2.46,
+# though `*` would still be needed for later clones and DRIDOCK_MOUNT_* paths.
+# Don't replace it with "enumerate the repos under $ws at start": a snapshot,
+# stale at the first new clone.
+# TO UNDO (a project wanting the check back): removing this entry isn't enough if
+# any other scope sets `*`. Per git's docs, start the list with an empty value,
+# then name the safe repos, e.g. in ~/.gitconfig:
+#   [safe]
+#       directory =
+#       directory = /path/to/repo
+# IDIOM vs _configure_github_credential (#158) further down: both write /etc/gitconfig as root on every start, but
+# differently, on purpose. credential.<url>.helper is single-valued, so #158 uses
+# --replace-all. safe.directory is multi-valued, so this checks then --adds: never
+# `--add` alone (a duplicate per start; /etc/gitconfig survives `docker start`), and
+# never `--replace-all` (it would drop entries anyone else set). Don't harmonise them.
+# --system: /etc/gitconfig is protected configuration, which safe.directory is
+# honoured from; the claude user reads it (shown live by #158's helper).
+# PLACEMENT, LOAD-BEARING: before init.d, so a first-create init script that runs git
+# in the workspace is covered (init.d runs as root, and git's check applies to root
+# too), and so before the mode dispatch as well. It needs only root and git, no env,
+# unlike #158's, which must wait for the env sidecars. The definition sits here with
+# the call because bash can't call a function it hasn't reached yet (Arfy, #153).
+_configure_safe_directory() {
+	local cur
+	cur="$(git config --system --get-all safe.directory 2>/dev/null)" || cur=""  # swallow-ok: rc 1 = no entries yet, the normal first-start case; a real read error shows up as the --add below failing loudly
+	printf '%s\n' "$cur" | grep -qxF -- '*' && return 0
+	if git config --system --add safe.directory '*'; then
+		echo "dridock: git: trusting every repo in the container for git's ownership check (safe.directory = *); a virtiofs mount's presented owner changes during a session (#153)" >&2
+	else
+		echo "dridock: git: couldn't add safe.directory = * to /etc/gitconfig; git may refuse the workspace as 'dubious ownership' when the mount presents another owner (#153)" >&2
+	fi
+	return 0
+}
+# <<< safe_directory
+_configure_safe_directory
+
 # run init scripts on first container create (marker lives in container filesystem, not on mount)
 INIT_MARKER="/var/run/claude-initialized"
 if [ ! -f "$INIT_MARKER" ]; then
@@ -1164,6 +1220,8 @@ _load_env_sidecar env       forwarded-env
 #   GH_TOKEN wins). A project setting only GITHUB_TOKEN would otherwise hit #158
 #   again under a second name (Arfy).
 # Root phase (`--system`); the CMD string runs as claude and can't write it.
+# The other /etc/gitconfig write is _configure_safe_directory (#153), above init.d; its
+# IDIOM note says why that one checks and --adds where this one uses --replace-all.
 # PLACEMENT, LOAD-BEARING: after the env sidecars (GH_TOKEN arrives from -secrets,
 # or as a DRIDOCK_ENV_GH_TOKEN forward from -env), and BEFORE the mode dispatch.
 # API/Telegram/cron all `exec` there, and a cron claudebot pushes too; the first
@@ -1192,58 +1250,6 @@ _configure_github_credential() {
 }
 # <<< github_credential
 _configure_github_credential
-
-# >>> safe_directory (#153) -- tests/test_safe_directory.sh runs this block
-# git trusts every repo in the container, whatever owner a mount presents.
-#
-# WHY (#153): on virtiofs the workspace root's PRESENTED owner moves with guest
-# activity (#143): measured 501, 0 and 1000 on one root within one session, while
-# test containers bind-mounted paths under it. claude runs as 1000 (#147), so in
-# every window where the root reads another uid, git refuses with "detected dubious
-# ownership" and recovers seconds later. safe.directory skips that ownership check,
-# so the flip stops mattering to git. It does NOT make the presented owner stable;
-# anything else that reads ownership is untouched.
-#
-# WHAT `*` IS, in git's own words: it "completely opt[s] out of this security
-# check". It is NOT a scoped trust: every path in the container is trusted.
-# That's safe HERE because the check guards against another USER owning a repo you
-# enter, and this container is single-user and is itself the isolation boundary
-# (the same reason --dangerously-skip-permissions is always passed).
-# WHY not "$ws" + "$ws/*": the trailing `/*` form arrived in git 2.46
-# (Documentation/config/safe.txt: absent in v2.45.0, present in v2.46.0). This
-# image's git is 2.43 (ubuntu 24.04), which matches only an exact path or a bare
-# `*`, so the pair admits the workspace and refuses every nested repo (measured
-# with GIT_TEST_ASSUME_DIFFERENT_OWNER=1). Revisit if the base image reaches 2.46,
-# though `*` would still be needed for later clones and DRIDOCK_MOUNT_* paths.
-# Don't replace it with "enumerate the repos under $ws at start": a snapshot,
-# stale at the first new clone.
-# TO UNDO (a project wanting the check back): removing this entry isn't enough if
-# any other scope sets `*`. Per git's docs, start the list with an empty value,
-# then name the safe repos, e.g. in ~/.gitconfig:
-#   [safe]
-#       directory =
-#       directory = /path/to/repo
-# IDIOM vs #158 above: both write /etc/gitconfig as root on every start, but
-# differently, on purpose. credential.<url>.helper is single-valued, so #158 uses
-# --replace-all. safe.directory is multi-valued, so this checks then --adds: never
-# `--add` alone (a duplicate per start; /etc/gitconfig survives `docker start`), and
-# never `--replace-all` (it would drop entries anyone else set). Don't harmonise them.
-# --system: /etc/gitconfig is protected configuration, which safe.directory is
-# honoured from; the claude user reads it (shown live by #158's helper). Root
-# phase, before the mode dispatch, like #158.
-_configure_safe_directory() {
-	local cur
-	cur="$(git config --system --get-all safe.directory 2>/dev/null)" || cur=""  # swallow-ok: rc 1 = no entries yet, the normal first-start case; a real read error shows up as the --add below failing loudly
-	printf '%s\n' "$cur" | grep -qxF -- '*' && return 0
-	if git config --system --add safe.directory '*'; then
-		echo "dridock: git: trusting every repo in the container for git's ownership check (safe.directory = *); a virtiofs mount's presented owner changes during a session (#153)" >&2
-	else
-		echo "dridock: git: couldn't add safe.directory = * to /etc/gitconfig; git may refuse the workspace as 'dubious ownership' when the mount presents another owner (#153)" >&2
-	fi
-	return 0
-}
-# <<< safe_directory
-_configure_safe_directory
 
 # Env aliasing REMOVED in 5.0.0. Through 4.x this mirrored every
 # DRIDOCK_X ↔ CLAUDEBOX_X pair from a rename map so legacy-reading helpers
