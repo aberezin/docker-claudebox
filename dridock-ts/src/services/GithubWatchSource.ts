@@ -1,6 +1,6 @@
 import type { HostCommandRunner } from "../infra/HostCommandRunner.ts";
 import { parseHeader } from "./AgentTeamHeader.ts";
-import { eventHashOf, type WatcherEvent } from "./WatcherEvent.ts";
+import { eventHashOf, type EventOrigin, type WatcherEvent } from "./WatcherEvent.ts";
 
 /**
  * The generic contract every #45 source adapter implements. `poll`
@@ -73,6 +73,9 @@ export class GithubWatchSource implements WatchSource {
     private readonly runner: HostCommandRunner,
     /** GitHub repo in `owner/name` form (e.g. `"aberezin/docker-claudebox"`). */
     private readonly repo: string,
+    /** The roster's `github_logins` (#162): authors whose header is believed.
+     *  `undefined` = the roster has none, so every event is external. */
+    private readonly teamLogins: readonly string[] | undefined,
     /** Injected in tests. Prod uses `defaultNowIso`. */
     private readonly nowIso: () => string = defaultNowIso,
   ) {}
@@ -135,7 +138,7 @@ export class GithubWatchSource implements WatchSource {
       if (issueNum === undefined) continue;
       const commentId = typeof raw.id === "number" ? raw.id : 0;
       const ref = `github:#${issueNum}#comment-${commentId}`;
-      events.push(this.buildEvent(ref, raw.body, raw.updated_at ?? raw.created_at ?? since));
+      events.push(this.buildEvent(ref, raw.body, raw.updated_at ?? raw.created_at ?? since, raw.user?.login));
     }
     return { kind: "ok", events };
   }
@@ -157,18 +160,25 @@ export class GithubWatchSource implements WatchSource {
         continue;
       }
       if (typeof raw.number !== "number") continue;
-      // Empty-body issues can happen; treat as no-header (won't surface
-      // via the predicate, but we still emit for the dedup store — a
-      // future issue-body edit will re-emit with a different hash).
+      // An empty body has no header, so the predicate treats it as a
+      // broadcast and it DOES surface to every agent (the comment here used
+      // to say the opposite, #162). It is labelled by its author like any
+      // other event; a later body edit re-emits with a different hash.
       const body = typeof raw.body === "string" ? raw.body : "";
       const ref = `github:#${raw.number}#body`;
-      events.push(this.buildEvent(ref, body, raw.updated_at ?? raw.created_at ?? since));
+      events.push(this.buildEvent(ref, body, raw.updated_at ?? raw.created_at ?? since, raw.user?.login));
     }
     return { kind: "ok", events };
   }
 
-  private buildEvent(ref: string, body: string, observedAt: string): WatcherEvent {
-    const header = parseHeader(body) ?? null;
+  private buildEvent(ref: string, body: string, observedAt: string, login: string | undefined): WatcherEvent {
+    const parsed = parseHeader(body) ?? null;
+    const origin = classifyAuthor(login, this.teamLogins, parsed?.sender);
+    // An external author's header is a claim, not an identity: drop it here,
+    // at the one place authorship is known, so nothing downstream (predicate,
+    // inbox line, wake text) can route or label it as a roster agent. The
+    // claim survives in `origin.claimedSender` to be reported, not believed.
+    const header = origin.trust === "team" ? parsed : null;
     return {
       source: this.source,
       kind: "comment",   // github events are always body-bearing → comment-kind
@@ -178,8 +188,26 @@ export class GithubWatchSource implements WatchSource {
       eventHash: eventHashOf({ source: this.source, ref, kind: "comment", salient: body }),
       cursor: observedAt,
       observedAt,
+      origin,
     };
   }
+}
+
+/**
+ * Team or external, from the API-reported login alone (#162). Exported for
+ * tests. Logins compare case-insensitively (GitHub's own rule; the roster
+ * stores them lowercased).
+ */
+export function classifyAuthor(
+  login: string | undefined,
+  teamLogins: readonly string[] | undefined,
+  claimedSender: string | undefined,
+): EventOrigin {
+  const claim = claimedSender !== undefined ? { claimedSender } : {};
+  if (login === undefined || login === "") return { trust: "external", login: undefined, reason: "no-author", ...claim };
+  if (teamLogins === undefined) return { trust: "external", login, reason: "no-team-logins", ...claim };
+  if (teamLogins.includes(login.toLowerCase())) return { trust: "team", login };
+  return { trust: "external", login, reason: "not-a-team-login", ...claim };
 }
 
 /* ─────────────────────────────────────────────────────────────────────
@@ -187,8 +215,14 @@ export class GithubWatchSource implements WatchSource {
  * ─────────────────────────────────────────────────────────────────────
  */
 
+/** `user` is null for a deleted ("ghost") account. */
+interface GithubUserRaw {
+  readonly login?: string;
+}
+
 interface GithubCommentRaw {
   readonly id?: number;
+  readonly user?: GithubUserRaw | null;
   readonly body?: string;
   readonly issue_url?: string;
   readonly created_at?: string;
@@ -197,6 +231,7 @@ interface GithubCommentRaw {
 
 interface GithubIssueRaw {
   readonly number?: number;
+  readonly user?: GithubUserRaw | null;
   readonly body?: string;
   readonly created_at?: string;
   readonly updated_at?: string;

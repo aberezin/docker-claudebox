@@ -1,5 +1,5 @@
 import type { FileSystem } from "../infra/FileSystem.ts";
-import type { WatcherEvent } from "./WatcherEvent.ts";
+import { senderLabel, type WatcherEvent } from "./WatcherEvent.ts";
 import type { WatcherSink, WatcherTickSummary } from "./WatcherLoop.ts";
 import type { TextWriter } from "../cli/Context.ts";
 import { readWakeTarget, wakeFileFor, wakeText, raiseCursor, type SocketPoster } from "./SessionWaker.ts";
@@ -167,7 +167,7 @@ async function wakeSession(deps: InboxSinkDeps, poster: SocketPoster, line: stri
  *  caller appends `\n`). Exported for InboxSink.test.ts + for the
  *  SessionStart hook drain helper (see `parseInboxLine`). */
 export function formatInboxLine(event: WatcherEvent, repo: string): string {
-  const sender = event.header?.sender ?? "<legacy>";
+  const sender = senderLabel(event.header, event.origin);
   const recipients = event.header?.recipients ?? [];
   const record: InboxRecord = {
     observedAt: event.observedAt,
@@ -179,6 +179,14 @@ export function formatInboxLine(event: WatcherEvent, repo: string): string {
     summary: event.summary,
     fingerprint: event.eventHash,
   };
+  if (event.origin !== undefined) {
+    record.author = event.origin.login ?? null;
+    record.trust = event.origin.trust;
+    if (event.origin.trust === "external") {
+      record.externalReason = event.origin.reason;
+      if (event.origin.claimedSender !== undefined) record.claimedSender = event.origin.claimedSender;
+    }
+  }
   const url = githubUrlFromRef(event.ref, repo);
   if (url !== undefined) record.url = url;
   return JSON.stringify(record);
@@ -197,6 +205,14 @@ export interface InboxRecord {
   summary: string;
   fingerprint: string;
   url?: string;
+  /** #162: the API-reported author (null = none reported) and whether it
+   *  is the team's. Absent for sources without authors and for lines
+   *  written before 6.2.0. */
+  author?: string | null;
+  trust?: "team" | "external";
+  externalReason?: "not-a-team-login" | "no-team-logins" | "no-author";
+  /** The sender an EXTERNAL event's header claimed (reported, not believed). */
+  claimedSender?: string;
 }
 
 /** Reverse of `formatInboxLine`. Returns `undefined` for lines that
@@ -223,6 +239,11 @@ export function parseInboxLine(line: string): InboxRecord | undefined {
         summary: parsed.summary ?? "",
         fingerprint: parsed.fingerprint,
         ...(typeof parsed.url === "string" ? { url: parsed.url } : {}),
+        ...(typeof parsed.author === "string" || parsed.author === null ? { author: parsed.author } : {}),
+        ...(parsed.trust === "team" || parsed.trust === "external" ? { trust: parsed.trust } : {}),
+        ...(parsed.externalReason === "not-a-team-login" || parsed.externalReason === "no-team-logins" || parsed.externalReason === "no-author"
+          ? { externalReason: parsed.externalReason } : {}),
+        ...(typeof parsed.claimedSender === "string" ? { claimedSender: parsed.claimedSender } : {}),
       };
     }
     return undefined;

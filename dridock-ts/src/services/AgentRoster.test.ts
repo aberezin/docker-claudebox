@@ -273,3 +273,27 @@ describe("formatResolveError — stderr messages", () => {
     expect(text).toContain("agent-teams.md §1");
   });
 });
+
+describe("parseRoster — github_logins (#162)", () => {
+  const base = "team: t\nagents:\n  - name: Bear\n";
+  test("absent → undefined (nobody is trusted as team)", () => {
+    expect(parseRoster(base).githubLogins).toBeUndefined();
+  });
+  test("flow list → lowercased, deduplicated", () => {
+    expect(parseRoster(`${base}github_logins: [ABerezin, octo-cat, aberezin]\n`).githubLogins).toEqual(["aberezin", "octo-cat"]);
+  });
+  test("[] → an explicit empty list", () => {
+    expect(parseRoster(`${base}github_logins: []\n`).githubLogins).toEqual([]);
+  });
+  test("a trailing comment is allowed", () => {
+    expect(parseRoster(`${base}github_logins: [aberezin]  # Alan's account\n`).githubLogins).toEqual(["aberezin"]);
+  });
+  test("a bare scalar is refused (a typo must not change whom we trust)", () => {
+    expect(() => parseRoster(`${base}github_logins: aberezin\n`)).toThrow(/must be a list on one line/);
+  });
+  test("something that isn't a GitHub login is refused", () => {
+    expect(() => parseRoster(`${base}github_logins: [ok, not a login]\n`)).toThrow(/not a GitHub login/);
+    expect(() => parseRoster(`${base}github_logins: [bad--hyphens]\n`)).toThrow(/not a GitHub login/);
+    expect(() => parseRoster(`${base}github_logins: [ok,]\n`)).toThrow(/not a GitHub login/);
+  });
+});

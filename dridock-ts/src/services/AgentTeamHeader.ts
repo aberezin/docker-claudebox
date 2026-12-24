@@ -116,12 +116,15 @@ export function parseHeader(body: string): ParsedHeader | undefined {
  * saying-so is exactly the shape that got dropped.
  *
  * Why not the narrower "surface unheadered comments authored by a roster
- * member", which is what Bear and I originally agreed: it is unimplementable
- * here. Every agent posts through the same GitHub account — 100 of 100 comments
- * on this repo are authored by `aberezin`, and the roster has no per-agent
- * login — so the author field cannot distinguish Bear from Arfy from Alan.
- * "Roster member" degenerates to "everyone", and pretending otherwise would be
- * a check that looks selective while selecting nothing.
+ * member": every agent posts through the same GitHub account (100 of 100
+ * comments on this repo are `aberezin`), so the author can't tell Bear from
+ * Arfy from Alan. Since 6.2.0 (#162) the author IS used, for the boundary it
+ * can draw — team vs everyone else, via the roster's `github_logins` — but
+ * not here: `GithubWatchSource` nulls an external author's header, so an
+ * external event reaches this predicate as unheadered and surfaces to every
+ * agent as a broadcast, labelled EXTERNAL by every display site. It is still
+ * delivered (a stranger's bug report is worth triaging); it is never
+ * delivered AS an agent.
  *
  * Self-echo is NOT suppressible for these (no sender to compare), and that is
  * accepted rather than worked around: agents post through `dridock team post`,

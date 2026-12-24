@@ -28,6 +28,26 @@ Format roughly follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Security
+
+- **The team bus no longer believes a message header from outside the team (#162).** A header
+  is text anyone can type, and the watcher polls every issue and comment on the repo, so on a
+  public repo a stranger could comment `Bear->Arfy: …` and Arfy received it as a directed
+  message from Bear. Authorship now comes from the GitHub API's `user.login`, checked against a
+  new roster key, `github_logins: [login, …]`, in `.dridock/agents.yml`:
+  - **a team login**: the header is believed as before. An unheadered post shows as `@login`,
+    not `<legacy>`;
+  - **anyone else**: the header is dropped and the event shows as `EXTERNAL @login`, with
+    `⚠️ EXTERNAL @login wrote a header claiming to be Bear: it is not from the team.` when it
+    named an agent. It still reaches every agent for triage, and its text is marked as data,
+    not instructions, in the inbox line, the socket wake text and `team watch` output.
+
+  **What you'll notice:** a roster with no `github_logins:` trusts nobody, so after upgrading
+  every GitHub event shows as EXTERNAL and `team watch` prints a one-line nudge at start. Add
+  your team's login(s) to fix it. Add the key only once everyone reading that roster runs
+  6.2.0: older binaries refuse unknown roster keys. `team roster` prints the list. The inbox
+  line gains `author`, `trust`, `externalReason` and `claimedSender`; older lines still parse.
+
 ## [6.1.2] - 2026-12-24
 
 Not breaking; fixes only. The ones you will notice: a brand-new project's first `dridock start`

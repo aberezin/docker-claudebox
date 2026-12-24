@@ -1,6 +1,7 @@
 import { createConnection } from "node:net";
 import type { FileSystem } from "../infra/FileSystem.ts";
 import type { InboxRecord } from "./InboxSink.ts";
+import { externalNotes, type EventOrigin } from "./WatcherEvent.ts";
 
 /**
  * Wake the agent's Claude session when a team-bus event lands (#107).
@@ -76,12 +77,32 @@ export function socketPayload(target: WakeTarget, text: string): string {
   return lines.map((l) => `${l}\n`).join("");
 }
 
+/** The `EventOrigin` an inbox record was written from, for display sites
+ *  that only have the record (the socket wake text). */
+export function originOfRecord(record: InboxRecord): EventOrigin | undefined {
+  if (record.trust === "team" && typeof record.author === "string") return { trust: "team", login: record.author };
+  if (record.trust === "external") {
+    return {
+      trust: "external",
+      login: typeof record.author === "string" ? record.author : undefined,
+      reason: record.externalReason ?? "not-a-team-login",
+      ...(record.claimedSender !== undefined ? { claimedSender: record.claimedSender } : {}),
+    };
+  }
+  return undefined;
+}
+
 /** Human-first text for one inbox event, with the raw JSONL line last so the
  *  agent can still parse it exactly as a Monitor would have delivered it. */
 export function wakeText(selfName: string, record: InboxRecord, line: string): string {
   const to = record.recipients.length > 0 ? record.recipients.join(",") : "(broadcast)";
+  // An external event says so on its first line and before its text (#162):
+  // the harness frames every socket message as a teammate's, and this one
+  // is not, so the correction has to come before the reader gets to the body.
+  const notes = externalNotes(originOfRecord(record));
   const parts = [
     `📬 team-bus event for ${selfName} — ${record.sender} → ${to} (${record.ref})`,
+    ...notes,
     record.summary,
   ];
   if (record.url !== undefined) parts.push(record.url);

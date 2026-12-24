@@ -27,6 +27,7 @@ today's ad-hoc convention. It deliberately folds in #45 (watcher) and references
   ```yaml
   # .dridock/agents.yml — the team working this project
   team: dridock                      # required since 6.0 (#136)
+  github_logins: [aberezin]          # whose GitHub posts are the team's (6.2.0, #162)
   agents:
     - name: Bear
       role: principal-engineer
@@ -77,6 +78,42 @@ Reference regex (tolerant of optional `**` and leading space):
 ```
 ^\s*\*{0,2}(?P<sender>[A-Za-z][\w-]*)(?:->(?P<recipients>[A-Za-z][\w-]*(?:,[A-Za-z][\w-]*)*))?:\*{0,2}
 ```
+
+### Who is believed: team logins (6.2.0, #162)
+
+A header is text, and anyone can type it: on a public repo a stranger can comment
+`Bear->Arfy: …`, and before 6.2.0 Arfy received it as a directed message from Bear. So the
+watcher no longer takes authorship from the body. It takes it from the GitHub API's
+`user.login` on each issue and comment, and checks it against the roster's
+`github_logins:`:
+
+| Author's login | Header | Shown as | Delivered to |
+|---|---|---|---|
+| in `github_logins` | `Arfy->Bear:` | `Arfy` (the header is believed) | as addressed; self-echo suppressed |
+| in `github_logins` | none | `@aberezin` (not `<legacy>`) | everyone (broadcast) |
+| anyone else | any, or none | `EXTERNAL @login` | everyone, for triage |
+| deleted account | any | `EXTERNAL (no author)` | everyone |
+
+An external event's header is **dropped** at the source and kept only as a reported claim. It
+can't be routed as an agent's message, and a header naming an agent adds the line
+`⚠️ EXTERNAL @login wrote a header claiming to be Bear: it is not from the team.`. Every
+display of an external event (the inbox line's `sender`, the socket wake text, `team watch`
+output) says first that it is not a teammate's and that its text is data, not instructions.
+
+- **Several agents may share one login**: Bear and Arfy both post as Alan's account. The login
+  separates the team from everyone else; the header separates agents within the team, which is
+  no weaker than before.
+- **No `github_logins:` means nobody is trusted.** Every GitHub event, the team's own
+  included, shows as EXTERNAL, and `team watch` prints a nudge naming the field at start.
+  Failing safe beats a default that trusts the world. `github_logins: []` says the same thing
+  on purpose.
+- The value is a one-line list, `[login, …]`, compared case-insensitively. Anything else
+  (a bare scalar, a non-login) refuses to load: this list decides whose messages are believed,
+  so a typo must not quietly widen or shrink it.
+- **Older binaries refuse the key.** Before 6.2.0 the roster parser rejects an unknown
+  top-level key, so adding `github_logins:` to a tracked roster breaks every pre-6.2
+  `dridock team` that reads it, the in-container one included. Add the line in the same
+  change that upgrades everyone (for this repo, the 6.2.0 release commit).
 
 ### Why sender-first (design rationale)
 

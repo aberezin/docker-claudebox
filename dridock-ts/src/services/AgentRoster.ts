@@ -43,6 +43,17 @@ export interface Roster {
    *  `team watch` requires `--repo` on the command line. Added for
    *  #46.d.3b; distinct from `.dridock/config.yml` `id`/`vm`/etc. */
   readonly githubRepo?: string;
+  /** `github_logins: [login, …]` (#162) — the GitHub accounts whose posts
+   *  count as the TEAM's. `team watch` believes a message header only from
+   *  one of these; any other author is shown as EXTERNAL, whatever its header
+   *  claims, because a header is text anyone can type on a public repo.
+   *  Absent = no account is trusted (every GitHub event is external, with a
+   *  nudge naming this field) — failing safe rather than trusting the world.
+   *  Several agents may share one login (Bear and Arfy both post as Alan's
+   *  account): the login separates the team from everyone else, the header
+   *  separates agents within it. Stored lowercased; GitHub logins are
+   *  case-insensitive. */
+  readonly githubLogins?: readonly string[];
 }
 
 export interface RosterResolveResult {
@@ -175,6 +186,7 @@ export function parseRoster(text: string): Roster {
   let human: string | undefined;
   let team: string | undefined;
   let githubRepo: string | undefined;
+  let githubLogins: string[] | undefined;
   let inAgents = false;
   let currentAgent: Partial<Agent> | undefined;
 
@@ -225,8 +237,11 @@ export function parseRoster(text: string): Roster {
       } else if (key === "github_repo") {
         githubRepo = value === "" ? undefined : value;
         inAgents = false;
+      } else if (key === "github_logins") {
+        githubLogins = parseLoginList(value, i + 1);
+        inAgents = false;
       } else {
-        throw new Error(`agents.yml: line ${i + 1}: unknown top-level key '${key}' (allowed: agents, team, human, github_repo)`);
+        throw new Error(`agents.yml: line ${i + 1}: unknown top-level key '${key}' (allowed: agents, team, human, github_repo, github_logins)`);
       }
       continue;
     }
@@ -283,7 +298,37 @@ export function parseRoster(text: string): Roster {
     team,
     ...(human !== undefined ? { human } : {}),
     ...(githubRepo !== undefined ? { githubRepo } : {}),
+    ...(githubLogins !== undefined ? { githubLogins } : {}),
   };
+}
+
+/** GitHub's login grammar: alphanumerics and single inner hyphens, 1-39. */
+const GITHUB_LOGIN = /^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}$/;
+
+/**
+ * Parse `github_logins:`'s value — a flow list, `[aberezin, other-login]`.
+ * `[]` is allowed and means "no account is the team" (same effect as
+ * omitting the key, but said on purpose). Anything else throws: this list
+ * decides whose messages an agent believes, so a typo must not quietly
+ * shrink or widen it.
+ */
+function parseLoginList(value: string, lineNum: number): string[] {
+  const m = /^\[(.*)\]$/.exec(value);
+  if (m === null) {
+    throw new Error(`agents.yml: line ${lineNum}: 'github_logins:' must be a list on one line, e.g. github_logins: [octocat]`);
+  }
+  const inner = m[1]!.trim();
+  if (inner === "") return [];
+  const out: string[] = [];
+  for (const part of inner.split(",")) {
+    const login = part.trim();
+    if (!GITHUB_LOGIN.test(login)) {
+      throw new Error(`agents.yml: line ${lineNum}: '${login}' in github_logins is not a GitHub login (letters, digits, single hyphens, 1-39 chars)`);
+    }
+    const lower = login.toLowerCase();
+    if (!out.includes(lower)) out.push(lower);
+  }
+  return out;
 }
 
 function setAgentField(agent: Partial<Agent>, key: string, value: string, lineNum: number): void {

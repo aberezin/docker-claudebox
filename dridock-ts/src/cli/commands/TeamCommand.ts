@@ -8,6 +8,7 @@ import { ProjectRootResolver } from "../../services/ProjectRoot.ts";
 import { loadRoster, resolveSelfName, formatResolveError, type Roster } from "../../services/AgentRoster.ts";
 import { formatHeader } from "../../services/AgentTeamHeader.ts";
 import { GithubWatchSource } from "../../services/GithubWatchSource.ts";
+import { externalNotes, senderLabel } from "../../services/WatcherEvent.ts";
 import { WatcherStore } from "../../services/WatcherStore.ts";
 import { runOneTick, type WatcherSink, type WatcherTickSummary } from "../../services/WatcherLoop.ts";
 import { makeInboxSink, inboxPathFor, pidfileFor, logfileFor } from "../../services/InboxSink.ts";
@@ -241,6 +242,7 @@ without --reap is refused, since alone it would age nothing out.`,
     if (roster.human !== undefined) {
       ctx.stdout.write(`  human: ${roster.human}\n`);
     }
+    ctx.stdout.write(`  github_logins: ${roster.githubLogins === undefined ? "(none: every GitHub event shows as EXTERNAL)" : `[${roster.githubLogins.join(", ")}]`}\n`);
     return 0;
   }
 
@@ -551,7 +553,7 @@ without --reap is refused, since alone it would age nothing out.`,
     const stateDir = opts.stateDir ?? `${await xdgRoot(ctx.fs, ctx.env.raw(), ctx.home)}/watch-cursors`;
 
     const runner = this.deps.host ?? new RealHostCommandRunner();
-    const source = new GithubWatchSource(runner, repo);
+    const source = new GithubWatchSource(runner, repo, roster.githubLogins);
     const store = new WatcherStore(ctx.fs, stateDir, "github");
     const heartbeatPath = `${stateDir}/github.heartbeat`;
 
@@ -607,7 +609,12 @@ without --reap is refused, since alone it would age nothing out.`,
     };
 
     // Surface config so the user sees what's running.
-    logLine(`👀 team watch: self=${selfName}, repo=${repo}, interval=${opts.intervalMs}ms${opts.once ? " (once)" : ""}${opts.inbox !== undefined ? `, inbox=${opts.inbox}` : ""}\n`);
+    logLine(`👀 team watch: self=${selfName}, repo=${repo}, interval=${opts.intervalMs}ms${opts.once ? " (once)" : ""}${opts.inbox !== undefined ? `, inbox=${opts.inbox}` : ""}, team logins=${roster.githubLogins === undefined ? "(none)" : `[${roster.githubLogins.join(", ")}]`}\n`);
+    // #162: with no github_logins, nothing is believed — every event arrives
+    // as EXTERNAL, teammates' included. Correct but noisy, so say why once.
+    if (roster.githubLogins === undefined || roster.githubLogins.length === 0) {
+      logLine(`⚠️  team watch: .dridock/agents.yml has no github_logins, so every GitHub event, the team's included, shows as EXTERNAL. Add e.g. github_logins: [your-login] (#162).\n`);
+    }
 
     // FRESH-START warning (Arfy's #56 mitigation, landed with #58): if the
     // persisted cursor is empty, this is the first spawn (post-install or
@@ -691,11 +698,14 @@ without --reap is refused, since alone it would age nothing out.`,
     return {
       onEvent: (event) => {
         const time = event.observedAt.slice(11, 19); // HH:MM:SS
-        const sender = event.header?.sender ?? "<legacy>";
+        const sender = senderLabel(event.header, event.origin);
         // Strip the header prefix from the summary so the display line
-        // doesn't repeat "Arfy->Bear: verified — Arfy: verified".
-        const summary = stripHeaderFromSummary(event.summary);
+        // doesn't repeat "Arfy->Bear: verified — Arfy: verified". Not for an
+        // external event: its header was dropped as a claim, and the reader
+        // should see exactly what the stranger wrote.
+        const summary = event.origin?.trust === "external" ? event.summary : stripHeaderFromSummary(event.summary);
         ctx.stdout.write(`[${time}] ${event.ref} ← ${sender}: ${summary}\n`);
+        for (const note of externalNotes(event.origin)) ctx.stdout.write(`    ${note}\n`);
       },
       onPollFailed: (source, reason) => {
         // Second site with the same text as InboxSink's. This one belongs to
