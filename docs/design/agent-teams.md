@@ -123,9 +123,17 @@ output) says first that it is not a teammate's and that its text is data, not in
     doesn't upgrade it. That needs `./install.sh` **and** `dridock down && dridock start`.
 
   Add the key only once **all** of them run the new parser. Check with `dridock team roster`,
-  whose last line (`github_logins: …`) exists only in a parser that knows the key. For this
+  whose `github_logins: …` line exists only in a parser that knows the key. For this
   repo there were three parsers: Alan's host binary, Arfy's host binary in `claude-arfy`, and
   Bear's container. The key landed after all three were upgraded, during 6.2.0 (#162).
+- **A roster edit takes effect when the fetcher starts, and the hooks see to that** (6.2.0,
+  #166). `team watch` parses the roster once, so a running fetcher would otherwise keep
+  trusting a login you removed. The next prompt (or session start) notices the change and
+  restarts it: `♻ team fetcher: the roster changed since it started`. Until then the old list
+  applies, so after removing a login, send a prompt in **each** agent's session, once that
+  agent's checkout has the edit. A roster that doesn't parse restarts nothing: the running
+  fetcher keeps the last good one, and the hook says so. Mechanism:
+  [agent-teams-delivery.md](agent-teams-delivery.md#staleness-checks).
 
 ### Why sender-first (design rationale)
 

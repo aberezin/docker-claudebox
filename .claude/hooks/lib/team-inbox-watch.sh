@@ -13,6 +13,7 @@
 #   twh_find_tail "$inbox"     # sets TWH_TAIL_PID and TWH_TAIL_ARM
 #   twh_socket_live "$inbox" "$session_id"   # sets TWH_SOCKET_LIVE (1 or "")
 #   twh_inbound_in_force       # sets TWH_INBOUND and TWH_INBOUND_SRC (#107)
+#   twh_roster_drift "$inbox" "$(dridock team roster)"   # sets TWH_ROSTER_STATE (#166)
 #
 # TWH_TAIL_PID — pid of a process whose cmdline is a `tail -F` on $inbox,
 #                or empty when nothing is watching.
@@ -281,4 +282,40 @@ twh_fetcher_can_post() {
         TWH_FETCHER_TOO_OLD_MSG="the fetcher is running $TWH_FETCHER_VER (from $TWH_FETCHER_VER_SRC); socket delivery needs $TWH_SOCKET_MIN_FETCHER — after ./install.sh it restarts on the next prompt and this turns on by itself"
     fi
     return 1
+}
+
+# ─── is the RUNNING fetcher on the current roster? (#166) ────────────────
+# `team watch` parses .dridock/agents.yml once, at start. The roster decides
+# TRUST (github_logins, #162), so a fetcher that outlives an edit keeps
+# believing a login that was removed. The fetcher stamps what it parsed in
+# <inbox>.roster; `dridock team roster` prints the same `<hash> <path>` for the
+# file as it is now. The caller passes that output in: both hooks already ran it
+# for their opt-in gate, so the check costs no extra process.
+#
+# Sets TWH_ROSTER_STATE:
+#   same       the fetcher runs the current roster
+#   changed    same file, different contents (or its file is gone): restart
+#   elsewhere  the fetcher read ANOTHER checkout's roster, and it differs.
+#              Not a restart: two sessions in two checkouts share one inbox, and
+#              each would restart the other's fetcher on every prompt.
+#   unstamped  no stamp: the fetcher predates #166, or couldn't write it
+#   unknown    this `dridock` prints no fingerprint, so there is nothing to compare
+# and TWH_ROSTER_PATH: the roster path the fetcher read (empty if unstamped).
+# shellcheck disable=SC2034
+twh_roster_drift() {
+    local _inbox="$1" _now _run=""
+    TWH_ROSTER_STATE="unknown"; TWH_ROSTER_PATH=""
+    _now="$(printf '%s\n' "$2" | sed -n 's/^  fingerprint: //p' | head -1)"
+    [ -n "$_now" ] || return 0  # swallow-ok: reported to the caller as state "unknown"
+    [ -f "$_inbox.roster" ] && _run="$(head -1 "$_inbox.roster" 2>/dev/null)"
+    if [ -z "$_run" ]; then TWH_ROSTER_STATE="unstamped"; return 0; fi
+    TWH_ROSTER_PATH="${_run#* }"
+    if [ "${_run%% *}" = "${_now%% *}" ]; then
+        TWH_ROSTER_STATE="same"
+    elif [ "$TWH_ROSTER_PATH" = "${_now#* }" ] || [ ! -e "$TWH_ROSTER_PATH" ]; then
+        TWH_ROSTER_STATE="changed"
+    else
+        TWH_ROSTER_STATE="elsewhere"
+    fi
+    return 0
 }

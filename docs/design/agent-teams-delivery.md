@@ -151,6 +151,7 @@ value of `$DRIDOCK_AGENT_NAME`).
 | `<agent>.jsonl.wake.json`         | SessionStart + UPS (both write and remove) | `{socket, sessionId, token?, writtenAt}`, chmod 600 — tells the fetcher which session socket to post into (#107). Exists **only** while socket delivery is in force: an inbox socket and a `session_id` are present, `crossSessionInbound: "accept"` is in force, and the fetcher is ≥ 5.14.0. UPS writes it if `accept` appears mid-session. See [Socket delivery](#socket-delivery-107). |
 | `<agent>.jsonl.respawn-stamp`     | UPS                   | Unix epoch of last respawn attempt (for 60s backoff). |
 | `<agent>.jsonl.version`           | SessionStart          | dridock version that spawned the RUNNING fetcher (#71). Compared against the installed binary; a mismatch triggers stop+respawn so watcher fixes take effect. **Host-only** — gated on `[ ! -f /.dockerenv ]`, since the container's fetcher dies with the session and its shim rejects `--version`. |
+| `<agent>.jsonl.roster`            | fetcher (boot)        | `<hash> <roster path>` of the roster the RUNNING fetcher parsed (#166). Compared with the `fingerprint:` line of `dridock team roster`; a mismatch triggers stop+respawn. Host and container. |
 
 ## Heartbeat (`<xdg>/dridock/watch-cursors/github.heartbeat`)
 
@@ -487,20 +488,35 @@ the **installed** binary. Both agreed at 4.3.3. It correctly reported no drift
 while every part of the system was two majors stale, because the thing that had
 moved — the repo — was not one of the two things being compared.
 
-Two checks now close it, both in `UserPromptSubmit` so they act without an exit:
+<a id="staleness-checks"></a>
+Two checks closed it, and #166 added a third for the roster. All run in `UserPromptSubmit`,
+so they act without an exit:
 
 | Check | Compares | Fires when |
 |---|---|---|
 | install drift (#86) | repo `VERSION` ↔ `dridock --version` | you edited the harness but didn't reinstall |
 | fetcher drift (#71) | `<inbox>.version` ↔ `dridock --version` | you reinstalled but the fetcher predates it |
+| roster drift (#166) | `<inbox>.roster` ↔ `dridock team roster` | `.dridock/agents.yml` changed (an edit, a pull, a checkout) after the fetcher read it |
 
 The first only warns — it never installs for you, because a hook that rebuilds a
-binary mid-prompt is a worse surprise than a stale one. The second restarts the
+binary mid-prompt is a worse surprise than a stale one. The other two restart the
 fetcher, waiting (bounded, 15s) for the old process to actually exit before
 clearing the pid file: clearing early would start a second writer on one inbox,
-which is precisely the hazard the pid guard exists to prevent.
+which is precisely the hazard the pid guard exists to prevent. Neither stops a fetcher
+inside the 60s respawn backoff, where nothing could replace it yet.
 
-Both are gated on the harness fingerprint (`dridock-ts/src/domain/dridockVersion.ts`
+The roster check details:
+- The **fetcher** writes its stamp, so the stamp says what that process parsed, not what a
+  hook read. The hash is of the parsed roster, so a comment edit isn't a change.
+- A **missing** stamp restarts once at SessionStart and never per prompt: where the stamp
+  can't be written, a per-prompt restart would never end.
+- The stamp carries the roster's **path**. Two checkouts can share one agent's inbox; if their
+  rosters differ the hook warns and leaves the fetcher alone, or each session would restart
+  the other's on every prompt.
+
+`tests/test_fetcher_roster_change.sh` runs both hooks through these cases.
+
+The first check is gated on the harness fingerprint (`dridock-ts/src/domain/dridockVersion.ts`
 under the **git toplevel**, not the CWD — a session started in a subdirectory must
 still see it). An ordinary project has no meaningful "repo version", and nagging
 users who did nothing wrong would be worse than the bug being reported.

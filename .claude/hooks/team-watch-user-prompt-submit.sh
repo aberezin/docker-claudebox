@@ -39,6 +39,11 @@ case $_roster_rc in
     *) echo ""
        echo "⚠ team-bus OFF for this session — roster is broken:"
        printf '%s\n' "$_roster_out" | sed 's/^/  /'
+       # #166: "OFF" is about this session's hooks. A detached fetcher doesn't
+       # re-read the file, so say what it is still acting on. Not restarted: a
+       # new one couldn't load this roster either.
+       echo "  A fetcher that is already running keeps the last roster it read, trusted logins"
+       echo "  included, until this is fixed (then the next prompt restarts it)."
        exit 0 ;;
 esac
 
@@ -67,6 +72,9 @@ _session_id=""
 if [ -n "$_payload" ] && command -v jq >/dev/null 2>&1; then
     _session_id="$(printf '%s' "$_payload" | jq -r '.session_id // empty' 2>/dev/null || true)"  # swallow-ok: unparsable payload means no session id; handled below
 fi
+
+# shellcheck source=lib/team-inbox-watch.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib/team-inbox-watch.sh"
 
 # Convention paths.
 _xdg="${XDG_CONFIG_HOME:-$HOME/.config}"
@@ -159,12 +167,39 @@ fi
 # `./install.sh` takes effect on the next prompt instead.
 #
 # Container fetchers are short-lived and the shim does not answer --version, so
-# this is host-only — matching the SessionStart rationale.
-if [ "$_fetcher_alive" = 1 ] && [ ! -f /.dockerenv ]; then
-    _cur_ver="$(dridock --version 2>/dev/null | awk 'NR==1{print $NF}')"
-    _run_ver="$(cat "$_inbox.version" 2>/dev/null || true)"  # swallow-ok: no stamp means no known mismatch; SessionStart handles a missing stamp loudly, this only acts on a known one
-    if [ -n "$_cur_ver" ] && [ -n "$_run_ver" ] && [ "$_run_ver" != "$_cur_ver" ]; then
-        echo "♻ team fetcher: running $_run_ver but $_cur_ver is installed — restarting so watcher fixes take effect."
+# the VERSION half is host-only — matching the SessionStart rationale. The ROSTER
+# half (#166) runs everywhere: an edit can land mid-session in a container too.
+_restart_why=""
+if [ "$_fetcher_alive" = 1 ]; then
+    if [ ! -f /.dockerenv ]; then
+        _cur_ver="$(dridock --version 2>/dev/null | awk 'NR==1{print $NF}')"
+        _run_ver="$(cat "$_inbox.version" 2>/dev/null || true)"  # swallow-ok: no stamp means no known mismatch; SessionStart handles a missing stamp loudly, this only acts on a known one
+        if [ -n "$_cur_ver" ] && [ -n "$_run_ver" ] && [ "$_run_ver" != "$_cur_ver" ]; then
+            _restart_why="running $_run_ver but $_cur_ver is installed — restarting so watcher fixes take effect."
+        fi
+    fi
+    if [ -z "$_restart_why" ]; then
+        # Only a KNOWN mismatch restarts here, as with the version. A missing
+        # stamp is SessionStart's (once per session): acting on it per prompt
+        # would restart forever where the stamp can't be written.
+        twh_roster_drift "$_inbox" "$_roster_out"
+        case "$TWH_ROSTER_STATE" in
+            changed)
+                _restart_why="the roster changed since it started — restarting so the new one (trusted logins included) takes effect." ;;
+            elsewhere)
+                echo "⚠ team fetcher: it runs on another checkout's roster ($TWH_ROSTER_PATH), which differs from this one's — left running. This checkout's roster is NOT in effect for the bus." ;;
+        esac
+    fi
+fi
+if [ -n "$_restart_why" ]; then
+    # Never stop what the respawn below would refuse to replace: inside its 60s
+    # backoff that would leave the inbox with no fetcher at all, and a restart
+    # that doesn't settle the mismatch would repeat on every prompt.
+    _since=$(( $(date +%s) - $(cat "$_respawn_stamp" 2>/dev/null || echo 0) ))  # swallow-ok: no stamp means no recent respawn, so the restart proceeds
+    if [ "$_since" -lt 60 ]; then
+        echo "⚠ team fetcher: needs a restart (${_restart_why%% — *}) but was respawned ${_since}s ago — leaving it running; the next prompt after $((60 - _since))s does it."
+    else
+        echo "♻ team fetcher: $_restart_why"
         dridock team fetcher stop --inbox "$_inbox" >/dev/null 2>&1 || true  # swallow-ok: stop is async anyway; the bounded wait below verifies the exit and never starts a second writer
         # WAIT for it to actually exit before clearing the pid file. `stop` is
         # asynchronous; clearing early makes the respawn below start a SECOND
@@ -268,8 +303,6 @@ fi
 # The detection itself lives in lib/team-inbox-watch.sh, shared with the
 # status line (#105) so the two can never disagree about whether the watch
 # is live. _tail_arm is the byte offset the Monitor was ARMED at (#102).
-# shellcheck source=lib/team-inbox-watch.sh
-. "$(dirname "${BASH_SOURCE[0]}")/lib/team-inbox-watch.sh"
 twh_find_tail "$_inbox"
 _tail_pid="$TWH_TAIL_PID"
 _tail_arm="$TWH_TAIL_ARM"

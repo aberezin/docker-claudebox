@@ -5,6 +5,7 @@ import {
   resolveSelfName,
   formatResolveError,
   soleAgentByEnvironment,
+  rosterFingerprint,
 } from "./AgentRoster.ts";
 import { InMemoryFileSystem } from "../test/fakes/InMemoryFileSystem.ts";
 
@@ -295,5 +296,29 @@ describe("parseRoster — github_logins (#162)", () => {
     expect(() => parseRoster(`${base}github_logins: [ok, not a login]\n`)).toThrow(/not a GitHub login/);
     expect(() => parseRoster(`${base}github_logins: [bad--hyphens]\n`)).toThrow(/not a GitHub login/);
     expect(() => parseRoster(`${base}github_logins: [ok,]\n`)).toThrow(/not a GitHub login/);
+  });
+});
+
+describe("rosterFingerprint — has the roster changed MEANING? (#166)", () => {
+  const BASE = "team: t\nagents:\n  - name: Bear\n    role: eng\nhuman: Alan\ngithub_repo: o/r\ngithub_logins: [a, b]\n";
+  const fp = (yaml: string): string => rosterFingerprint(parseRoster(yaml));
+
+  test("comments and key order don't change it", () => {
+    expect(fp(`# a note\n${BASE}`)).toBe(fp(BASE));
+    expect(fp("github_logins: [a, b]\ngithub_repo: o/r\nhuman: Alan\nteam: t\nagents:\n  - name: Bear\n    role: eng\n")).toBe(fp(BASE));
+  });
+
+  test("every field changes it, a removed login above all", () => {
+    const edits = [
+      BASE.replace("[a, b]", "[a]"),
+      BASE.replace("[a, b]", "[]"),
+      BASE.replace("github_logins: [a, b]\n", ""),
+      BASE.replace("o/r", "o/other"),
+      BASE.replace("Alan", "Someone"),
+      BASE.replace("role: eng", "role: qa"),
+      BASE.replace("team: t", "team: u"),
+    ];
+    // All distinct from the base AND from each other ([] is not "absent").
+    expect(new Set([BASE, ...edits].map(fp)).size).toBe(edits.length + 1);
   });
 });

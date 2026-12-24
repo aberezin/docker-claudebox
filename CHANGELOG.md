@@ -90,6 +90,17 @@ Format roughly follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   because the image's git (2.43) doesn't support the `dir/*` form, so a scoped entry would
   leave nested repos refusing. The container is single-user and is the isolation boundary. The
   presented owner still changes; git just stops caring.
+- **A roster edit now reaches a team fetcher that is already running (#166).** `dridock team
+  watch` reads `.dridock/agents.yml` once, at start. Since `github_logins` decides whose posts
+  are believed (#162), a running fetcher went on trusting a login after it was removed, with no
+  message. The fetcher now records a hash of the roster it parsed, `dridock team roster` prints
+  the current one, and the prompt and session-start hooks restart the fetcher when they differ,
+  naming the cause. Comment-only edits don't count. A roster that doesn't parse restarts
+  nothing, and the hook now says the running fetcher is still on the last good one. A fetcher
+  running on another checkout's differing roster is reported, not restarted. Restarts, version
+  ones included, now wait out the 60s respawn backoff instead of stopping a fetcher that
+  couldn't be replaced yet. Needs the new `dridock` on each side: `./install.sh` per host
+  account, plus `dridock down && dridock start` for a container.
 - **The sweep's timing note no longer calls the spread bimodal (#164).** #154 replaced a guessed
   explanation with six measurements and the word **bimodal** — "about 70 seconds or about five
   minutes, with nothing in between". The 6.1.2 gate's run was **139s**, between the two groups, so

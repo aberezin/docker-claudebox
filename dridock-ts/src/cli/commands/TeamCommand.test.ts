@@ -1260,3 +1260,56 @@ describe("TeamCommand.dir — the OTHER member owns the directory", () => {
     expect(stdout.text()).toContain("/tmp/dridock/teams/dridock");
   });
 });
+
+describe("TeamCommand — the roster stamp the hooks compare (#166)", () => {
+  const INBOX = "/home/alan/.config/dridock/inbox/Bear.jsonl";
+  const LINE = /^ {2}fingerprint: ([0-9a-f]{16} \/proj\/\.dridock\/agents\.yml)$/m;
+
+  async function printed(fs: InMemoryFileSystem): Promise<string | undefined> {
+    const { ctx, stdout } = makeCtx(fs);
+    await new TeamCommand({ git: new StubGitToplevel("/proj") }, async () => "").run(["roster"], ctx);
+    return LINE.exec(stdout.text())?.[1];
+  }
+  /** Run the live fetcher for one tick, stopping it from inside its sleep. */
+  async function fetchOnce(fs: InMemoryFileSystem, extra: readonly string[] = []): Promise<void> {
+    const { ctx } = makeCtx(fs);
+    await new TeamCommand({
+      git: new StubGitToplevel("/proj"), host: new StubHostCommandRunner(),
+      sleep: async () => { process.emit("SIGTERM"); },
+    }, async () => "").run(["watch", "--inbox", INBOX, ...extra], ctx);
+  }
+
+  test("a fetcher stamps exactly what `team roster` prints for the same file", async () => {
+    setEnv("DRIDOCK_AGENT_NAME", "Bear");
+    setEnv("XDG_CONFIG_HOME", "/home/alan/.config");
+    const fs = new InMemoryFileSystem();
+    seedProject(fs, ROSTER_WITH_REPO);
+    const line = await printed(fs);
+    expect(line).toBeDefined();
+    await fetchOnce(fs);
+    expect(await fs.readTextOrUndefined(`${INBOX}.roster`)).toBe(`${line}\n`);
+  });
+
+  test("removing a login moves the printed line away from the stamp; a restart catches up", async () => {
+    setEnv("DRIDOCK_AGENT_NAME", "Bear");
+    setEnv("XDG_CONFIG_HOME", "/home/alan/.config");
+    const fs = new InMemoryFileSystem();
+    seedProject(fs, ROSTER_WITH_REPO);
+    await fetchOnce(fs);
+    const before = await fs.readTextOrUndefined(`${INBOX}.roster`);
+    seedProject(fs, ROSTER_WITH_REPO.replace("[aberezin]", "[]"));
+    const line = await printed(fs);
+    expect(before).not.toBe(`${line}\n`);
+    await fetchOnce(fs);
+    expect(await fs.readTextOrUndefined(`${INBOX}.roster`)).toBe(`${line}\n`);
+  });
+
+  test("--once writes no stamp: it isn't the fetcher the hooks check", async () => {
+    setEnv("DRIDOCK_AGENT_NAME", "Bear");
+    setEnv("XDG_CONFIG_HOME", "/home/alan/.config");
+    const fs = new InMemoryFileSystem();
+    seedProject(fs, ROSTER_WITH_REPO);
+    await fetchOnce(fs, ["--once"]);
+    expect(await fs.readTextOrUndefined(`${INBOX}.roster`)).toBeUndefined();
+  });
+});

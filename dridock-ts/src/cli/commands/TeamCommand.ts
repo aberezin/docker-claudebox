@@ -5,13 +5,13 @@ import { RealGitToplevel } from "../../infra/GitToplevel.ts";
 import type { HostCommandRunner } from "../../infra/HostCommandRunner.ts";
 import { RealHostCommandRunner } from "../../infra/HostCommandRunner.ts";
 import { ProjectRootResolver } from "../../services/ProjectRoot.ts";
-import { loadRoster, resolveSelfName, formatResolveError, type Roster } from "../../services/AgentRoster.ts";
+import { loadRoster, resolveSelfName, formatResolveError, rosterFingerprint, type Roster } from "../../services/AgentRoster.ts";
 import { formatHeader } from "../../services/AgentTeamHeader.ts";
 import { GithubWatchSource } from "../../services/GithubWatchSource.ts";
 import { externalNotes, senderLabel } from "../../services/WatcherEvent.ts";
 import { WatcherStore } from "../../services/WatcherStore.ts";
 import { runOneTick, type WatcherSink, type WatcherTickSummary } from "../../services/WatcherLoop.ts";
-import { makeInboxSink, inboxPathFor, pidfileFor, logfileFor } from "../../services/InboxSink.ts";
+import { makeInboxSink, inboxPathFor, pidfileFor, logfileFor, rosterStampFor } from "../../services/InboxSink.ts";
 import { realSocketPoster, type SocketPoster } from "../../services/SessionWaker.ts";
 import { isPidAlive, RealProcessProbe, type ProcessProbe } from "../../services/PidLiveness.ts";
 import { teamSharedDir, partitionForReap, TEAM_DIR_MODE, type ReapCandidate } from "../../services/TeamSharedDir.ts";
@@ -205,7 +205,7 @@ without --reap is refused, since alone it would age nothing out.`,
       return ROSTER_ABSENT_RC;
     }
 
-    if (sub === "roster") return this.runRoster(roster, ctx);
+    if (sub === "roster") return this.runRoster(roster, rosterPath, ctx);
     if (sub === "dir") return await this.runDir(args.slice(1), roster, ctx);
 
     // `whoami` and `post` both need selfName resolution.
@@ -216,7 +216,7 @@ without --reap is refused, since alone it would age nothing out.`,
     }
 
     if (sub === "whoami") return this.runWhoami(resolved.selfName, resolved.source, ctx);
-    if (sub === "watch") return await this.runWatch(args.slice(1), resolved.selfName, roster, ctx);
+    if (sub === "watch") return await this.runWatch(args.slice(1), resolved.selfName, roster, rosterPath, ctx);
     if (sub === "fetcher") return await this.runFetcher(args.slice(1), resolved.selfName, ctx);
     return await this.runPost(args.slice(1), resolved.selfName, roster, ctx);
   }
@@ -229,7 +229,7 @@ without --reap is refused, since alone it would age nothing out.`,
     return 0;
   }
 
-  private runRoster(roster: Roster, ctx: Context): number {
+  private runRoster(roster: Roster, rosterPath: string, ctx: Context): number {
     ctx.stdout.write(`team roster:\n`);
     ctx.stdout.write(`  agents:\n`);
     for (const a of roster.agents) {
@@ -243,6 +243,10 @@ without --reap is refused, since alone it would age nothing out.`,
       ctx.stdout.write(`  human: ${roster.human}\n`);
     }
     ctx.stdout.write(`  github_logins: ${roster.githubLogins === undefined ? "(none: every GitHub event shows as EXTERNAL)" : `[${roster.githubLogins.join(", ")}]`}\n`);
+    // LOAD-BEARING format (#166): `twh_roster_drift` in
+    // .claude/hooks/lib/team-inbox-watch.sh reads this line and compares it
+    // with the stamp a running fetcher wrote (same `<hash> <path>` shape).
+    ctx.stdout.write(`  fingerprint: ${rosterFingerprint(roster)} ${rosterPath}\n`);
     return 0;
   }
 
@@ -526,7 +530,7 @@ without --reap is refused, since alone it would age nothing out.`,
    *   - `runOneTick` (dedup + predicate + persist)
    *   - Sink → stdout event line + stderr failure line + heartbeat file
    */
-  private async runWatch(args: readonly string[], selfName: string, roster: Roster, ctx: Context): Promise<number> {
+  private async runWatch(args: readonly string[], selfName: string, roster: Roster, rosterPath: string, ctx: Context): Promise<number> {
     const opts = this.parseWatchArgs(args, ctx);
     if (opts === undefined) return 1;
 
@@ -585,6 +589,21 @@ without --reap is refused, since alone it would age nothing out.`,
     // boot, see log"). --once mode skips the pidfile: it exits quickly
     // and isn't the durable background process fetcher-status watches for.
     if (opts.inbox !== undefined && !opts.once) {
+      // #166: record which roster THIS process parsed, so the hooks can tell
+      // when the file has moved on. It decides trust (github_logins, #162), so
+      // a fetcher left on an old one keeps believing a login that was removed.
+      // Written here, by the process that did the parsing: a hook could only
+      // record what IT read. Before the pidfile, so a visible pid always has
+      // its stamp. The old stamp is removed first: if the write then fails, "no
+      // stamp" is honest and a predecessor's stamp would not be.
+      const stampPath = rosterStampFor(opts.inbox);
+      try {
+        await ctx.fs.mkdirRecursive(opts.inbox.substring(0, opts.inbox.lastIndexOf("/")));
+        await ctx.fs.removeFile(stampPath);
+        await ctx.fs.writeText(stampPath, `${rosterFingerprint(roster)} ${rosterPath}\n`);
+      } catch (e) {
+        ctx.stderr.write(`${new Date().toISOString()} ⚠️  team watch: failed to write roster stamp ${stampPath}: ${e instanceof Error ? e.message : String(e)} — a roster edit won't restart this fetcher by itself (#166)\n`);
+      }
       try {
         await ctx.fs.mkdirRecursive(opts.inbox.substring(0, opts.inbox.lastIndexOf("/")));
         await ctx.fs.writeText(pidfileFor(opts.inbox), `${process.pid}\n`);

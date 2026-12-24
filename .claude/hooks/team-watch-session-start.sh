@@ -58,6 +58,11 @@ case $_roster_rc in
     *) echo ""
        echo "⚠ team-bus OFF for this session — roster is broken:"
        printf '%s\n' "$_roster_out" | sed 's/^/  /'
+       # #166: "OFF" is about this session's hooks. A detached fetcher doesn't
+       # re-read the file, so say what it is still acting on. Not restarted: a
+       # new one couldn't load this roster either.
+       echo "  A fetcher that is already running keeps the last roster it read, trusted logins"
+       echo "  included, until this is fixed (then the next prompt restarts it)."
        exit 0 ;;
 esac
 
@@ -100,6 +105,9 @@ else
     printf '%s\n' "$_self" | sed 's/^/  /'
     exit 0
 fi
+
+# shellcheck source=lib/team-inbox-watch.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib/team-inbox-watch.sh"
 
 # ─── convention paths ────────────────────────────────────────────────
 _xdg="${XDG_CONFIG_HOME:-$HOME/.config}"
@@ -245,6 +253,7 @@ _installed_version() {
 # The stall is paid once per dridock upgrade (only when the version actually
 # changed), not per session, which is why waiting is affordable here.
 _FETCHER_STOP_TIMEOUT=45
+_stop_refused=0
 
 _stop_fetcher_and_wait() {
     local pid="$1" out rc=0 waited=0
@@ -259,6 +268,7 @@ _stop_fetcher_and_wait() {
     done
     if kill -0 "$pid" 2>/dev/null; then
         echo "⚠ team fetcher: pid $pid still alive ${waited}s after SIGTERM — NOT spawning a replacement (would leave two writers on one inbox). The old fetcher keeps running; this will retry next session. Investigate: $_log"
+        _stop_refused=1
         return 1
     fi
     echo "   old fetcher exited after ${waited}s."
@@ -296,7 +306,28 @@ if [ -f "$_pid" ]; then
                 fi
             fi
         fi
-        # else: alive, cmdline matches, version current — nothing to do.
+        # ...and is it running the CURRENT ROSTER? (#166) Not host-only: this
+        # needs no `--version`, and a container fetcher can outlive an edit too.
+        # Skipped if the version check just failed to stop this fetcher: a second
+        # bounded wait on the same stuck pid would only double the stall.
+        if [ "$_spawn_fetcher" = 0 ] && [ "$_stop_refused" = 0 ]; then
+            twh_roster_drift "$_inbox" "$_roster_out"
+            _roster_why=""
+            case "$TWH_ROSTER_STATE" in
+                changed)   _roster_why="the roster changed since it started — restarting so the new one (trusted logins included) takes effect." ;;
+                unstamped) _roster_why="no roster stamp (started before #166, or it couldn't write one) — restarting once to establish it." ;;
+                elsewhere) echo "⚠ team fetcher: it runs on another checkout's roster ($TWH_ROSTER_PATH), which differs from this one's — left running. This checkout's roster is NOT in effect for the bus." ;;
+                unknown)   echo "⚠ team fetcher: this dridock prints no roster fingerprint (older than #166), so a roster edit won't restart the fetcher by itself." ;;
+            esac
+            if [ -n "$_roster_why" ]; then
+                echo "♻ team fetcher: $_roster_why"
+                if _stop_fetcher_and_wait "$_pidval"; then
+                    rm -f "$_pid"
+                    _spawn_fetcher=1
+                fi
+            fi
+        fi
+        # else: alive, cmdline matches, version + roster current — nothing to do.
     else
         # Stale pidfile → the previous fetcher died OR the pid was
         # reused by an unrelated process (reboot / wraparound).
@@ -647,8 +678,6 @@ fi
 # socket can't tell us so, and the fetcher would advance the cursor past
 # an event the agent never saw. Removed otherwise, so a stale file from an
 # earlier session can't keep the fetcher posting into the void.
-# shellcheck source=lib/team-inbox-watch.sh
-. "$(dirname "${BASH_SOURCE[0]}")/lib/team-inbox-watch.sh"
 _socket_live=0
 _socket_note=""
 _cfg_dir="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"

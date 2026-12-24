@@ -264,6 +264,8 @@ export function inboxPathFor(xdgDridockRoot: string, selfName: string): string {
  *  state in one place). */
 export function pidfileFor(inboxPath: string): string { return `${inboxPath}.pid`; }
 export function logfileFor(inboxPath: string): string { return `${inboxPath}.log`; }
+/** `<hash> <roster path>` of the roster the RUNNING fetcher parsed (#166). */
+export function rosterStampFor(inboxPath: string): string { return `${inboxPath}.roster`; }
 export function sessionCursorsFor(inboxPath: string): string { return `${inboxPath}.session-cursors.json`; }
 
 /** Derive a browsable URL from an adapter ref + owner/name repo.

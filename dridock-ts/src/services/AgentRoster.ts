@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { FileSystem } from "../infra/FileSystem.ts";
 
 /**
@@ -75,6 +76,24 @@ export async function loadRoster(fs: FileSystem, configPath: string): Promise<Ro
   const text = await fs.readTextOrUndefined(configPath);
   if (text === undefined) return undefined;
   return parseRoster(text);
+}
+
+/**
+ * Short hash of what a roster MEANS (#166): two files that parse to the same
+ * roster hash the same, so a comment or whitespace edit is not a change.
+ *
+ * Covers every field of the parsed `Roster`, by construction rather than by a
+ * list: the fetcher's stamp exists to notice a roster it is no longer running
+ * with, and a field someone adds later must not be silently left out of it.
+ * `github_logins: []` and an absent key hash differently (JSON drops
+ * `undefined`), as they should: one is a decision, the other gets a nudge.
+ */
+export function rosterFingerprint(roster: Roster): string {
+  const sortKeys = (_k: string, v: unknown): unknown =>
+    v !== null && typeof v === "object" && !Array.isArray(v)
+      ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1)))
+      : v;
+  return createHash("sha256").update(JSON.stringify(roster, sortKeys)).digest("hex").slice(0, 16);
 }
 
 /**
