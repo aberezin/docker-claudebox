@@ -85,6 +85,19 @@ persists it to a per-container sidecar that the entrypoint re-reads on each star
   One `dridock: git:` line per start says which. The token never reaches disk or argv:
   `gh` reads it from the env when git asks. Other hosts are untouched, so the
   SSH-for-git rule stands.
+- **Sets `safe.directory = *` in `/etc/gitconfig` (#153).** On virtiofs the workspace's
+  *presented* owner changes during a session: 501, 0 and 1000 on one root (#143). `claude`
+  runs as 1000 (#147), so git refused with "detected dubious ownership" in each window where
+  the root read another uid. The ownership check guards against another *user* owning a
+  repo you enter, and the container is single-user and is the isolation boundary, so
+  trusting every path is safe here.
+  - **It's `*`, not `$ws` plus `$ws/*`:** the image's git (2.43, ubuntu 24.04) matches only
+    an exact path or a bare `*`. The trailing `/*` form came in a later git. On 2.43 the
+    scoped pair still refuses every nested repo.
+  - **Writes:** check-then-add, so a start adds nothing when the entry is there, and other
+    entries are kept. One `dridock: git:` line says when it was added.
+  - **What it doesn't do:** it doesn't make the presented owner stable. Anything else that
+    reads ownership is unaffected.
 - **Pre-seeds `~/.ssh/known_hosts`** with `github.com`, `gitlab.com`, `bitbucket.org`,
   `codeberg.org` via `ssh-keyscan` on the first container start (versioned stamp
   `~/.ssh/.dridock-known-hosts-seeded-v1`). Best-effort — a network failure at boot

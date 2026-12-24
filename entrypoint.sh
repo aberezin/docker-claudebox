@@ -1193,6 +1193,44 @@ _configure_github_credential() {
 # <<< github_credential
 _configure_github_credential
 
+# >>> safe_directory (#153) -- tests/test_safe_directory.sh runs this block
+# git trusts every repo in the container, whatever owner a mount presents.
+#
+# WHY (#153): on virtiofs the workspace root's PRESENTED owner moves with guest
+# activity (#143): measured 501, 0 and 1000 on one root within one session, while
+# test containers bind-mounted paths under it. claude runs as 1000 (#147), so in
+# every window where the root reads another uid, git refuses with "detected dubious
+# ownership" and recovers seconds later. safe.directory skips that ownership check,
+# so the flip stops mattering to git. It does NOT make the presented owner stable;
+# anything else that reads ownership is untouched.
+#
+# WHY `*` and not "$ws" + "$ws/*": this image's git is 2.43 (ubuntu 24.04), which
+# matches safe.directory only as an exact path or a bare `*`. The trailing `/*`
+# form came in a later git: on 2.43, "$ws" + "$ws/*" admits the workspace and
+# still refuses every nested repo (measured with GIT_TEST_ASSUME_DIFFERENT_OWNER=1).
+# `*` is safe HERE because the check guards against another USER owning a repo you
+# enter, and this container is single-user and is itself the isolation boundary.
+# It also covers nested repos, later clones and DRIDOCK_MOUNT_* paths.
+# Check-then-add, never `--add` alone (it appends a duplicate on every start, and
+# /etc/gitconfig survives `docker start`) and never `--replace-all` (safe.directory
+# is multi-valued; that would drop entries anyone else set).
+# --system: /etc/gitconfig is protected configuration, which safe.directory is
+# honoured from; the claude user reads it (shown live by #158's helper). Root
+# phase, before the mode dispatch, like #158.
+_configure_safe_directory() {
+	local cur
+	cur="$(git config --system --get-all safe.directory 2>/dev/null)" || cur=""  # swallow-ok: rc 1 = no entries yet, the normal first-start case; a real read error shows up as the --add below failing loudly
+	printf '%s\n' "$cur" | grep -qxF -- '*' && return 0
+	if git config --system --add safe.directory '*'; then
+		echo "dridock: git: trusting every repo in the container for git's ownership check (safe.directory = *); a virtiofs mount's presented owner changes during a session (#153)" >&2
+	else
+		echo "dridock: git: couldn't add safe.directory = * to /etc/gitconfig; git may refuse the workspace as 'dubious ownership' when the mount presents another owner (#153)" >&2
+	fi
+	return 0
+}
+# <<< safe_directory
+_configure_safe_directory
+
 # Env aliasing REMOVED in 5.0.0. Through 4.x this mirrored every
 # DRIDOCK_X ↔ CLAUDEBOX_X pair from a rename map so legacy-reading helpers
 # kept working. It also made the test suite unable to tell which name a
