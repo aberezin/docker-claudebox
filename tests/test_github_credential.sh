@@ -44,12 +44,14 @@ cp "$tmp/git" "$tmp/withgh/git"; cp "$tmp/git" "$tmp/nogh/git"
 printf '#!/bin/sh\nexit 0\n' > "$tmp/withgh/gh"; chmod 755 "$tmp/withgh/gh"
 
 local TOKEN="ghp_TESTTOKENvalue0000000000000000000000"
-# run <gh: yes|no> <token or ""> [GIT_RC_SET] [GIT_RC_UNSET]. PATH is ONLY the
-# stub dir, so this container's real gh can't leak in. Sets out, log.
+# run <gh: yes|no> <GH_TOKEN or ""> [GIT_RC_SET] [GIT_RC_UNSET] [GITHUB_TOKEN].
+# PATH is ONLY the stub dir, so this container's real gh can't leak in. Both
+# token names are always passed (empty = unset) so the caller's env can't
+# leak a GITHUB_TOKEN in either. Sets out, log.
 run() {
     local dir="$tmp/nogh"; [ "$1" = yes ] && dir="$tmp/withgh"
     : > "$tmp/log"
-    out="$(GH_TOKEN="$2" GIT_LOG="$tmp/log" GIT_RC_SET="${3:-0}" GIT_RC_UNSET="${4:-0}" PATH="$dir" \
+    out="$(GH_TOKEN="$2" GITHUB_TOKEN="${5:-}" GIT_LOG="$tmp/log" GIT_RC_SET="${3:-0}" GIT_RC_UNSET="${4:-0}" PATH="$dir" \
         /bin/bash -c ". '$tmp/fn.sh'; _configure_github_credential" 2>&1)"
     log="$(cat "$tmp/log")"
 }
@@ -95,15 +97,32 @@ run no "$TOKEN" 0 5
     && ok "and it says https to github.com isn't authenticated here, and what to use" \
     || bad "no-gh case said: '$out'"
 
-# 6. Structure: called once, at top level, after the secrets sidecar is loaded
-#    (GH_TOKEN comes from there) and outside the CMD string (which runs as
-#    claude and can't write --system).
-local lcall lsec
+# 5b. GITHUB_TOKEN only: gh honours it (after GH_TOKEN), so the helper must too,
+#     and the line names which variable it used (Arfy, #158 review).
+run yes "" 0 5 "$TOKEN"
+[[ "$log" == "config --system --replace-all $KEY !gh auth git-credential" ]] \
+    && [[ "$out" == *"authenticates with GITHUB_TOKEN (through gh)"* ]] \
+    && ok "only GITHUB_TOKEN set → the helper is written, and the line names GITHUB_TOKEN" \
+    || bad "GITHUB_TOKEN-only case: git '$log' out '$out'"
+run no "" 0 5 "$TOKEN"
+[[ "$out" == *"GITHUB_TOKEN is set but this image has no gh"* ]] \
+    && ok "only GITHUB_TOKEN set, no gh → said, naming GITHUB_TOKEN" || bad "GITHUB_TOKEN no-gh case said: '$out'"
+run yes "$TOKEN" 0 5 "ghp_other"
+[[ "$out" == *"authenticates with GH_TOKEN"* ]] \
+    && ok "both set → GH_TOKEN is named, matching gh's own precedence" || bad "both-set case said: '$out'"
+
+# 6. Structure: called once at top level, AFTER every env sidecar (GH_TOKEN can
+#    come from -secrets or as a DRIDOCK_ENV_ forward from -env) and BEFORE the
+#    first `exec setpriv`, i.e. the mode dispatch. API/Telegram/cron exec there,
+#    so a call after it never runs in those modes. The first version checked only
+#    the first half and stayed green while unreachable in four of five modes.
+local lcall lenv lexec
 lcall="$(grep -nE '^_configure_github_credential$' "$EP" | cut -d: -f1)"
-lsec="$(grep -nE '^_load_env_sidecar secrets ' "$EP" | cut -d: -f1)"
-[ -n "$lcall" ] && [ -n "$lsec" ] && [ "$lcall" -gt "$lsec" ] \
-    && ok "called at top level (root phase), after the secrets sidecar loads GH_TOKEN" \
-    || bad "call placement: call=$lcall secrets=$lsec"
+lenv="$(grep -nE '^_load_env_sidecar env ' "$EP" | cut -d: -f1)"
+lexec="$(grep -nE '^[[:space:]]*exec setpriv' "$EP" | head -1 | cut -d: -f1)"
+[ -n "$lcall" ] && [ -n "$lenv" ] && [ -n "$lexec" ] && [ "$lcall" -gt "$lenv" ] && [ "$lcall" -lt "$lexec" ] \
+    && ok "called after every env sidecar (line $lenv) and before the mode dispatch's first exec (line $lexec), so it runs in every mode" \
+    || bad "call placement: call=$lcall env-sidecar=$lenv first-exec=$lexec (must be between)"
 grep -qE 'CMD="\$CMD.*credential' "$EP" \
     && bad "a credential helper is configured inside CMD (runs as claude, can't write /etc/gitconfig)" \
     || ok "nothing credential-related is appended to CMD"
