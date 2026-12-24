@@ -163,7 +163,8 @@ RUN echo 'export PATH="$HOME/.local/bin:$PATH"' >> /home/claude/.profile
 # `COPY ... /home/claude/.claude/...` expecting it to appear at runtime; it won't.
 #
 # The /claude seed itself is produced by the `claude-cli` stage (it's a byproduct of
-# `claude install --yes`) and COPY'd into each variant alongside the CLI.
+# the native installer's `claude install`, run by install.sh) and COPY'd into each
+# variant alongside the CLI.
 
 # workspace
 WORKDIR /workspace
@@ -217,13 +218,22 @@ ARG CLAUDE_VERSION
 # was redundant anyway: install.sh runs `"$binary_path" install <target>`
 # itself, and exits non-zero (naming OOM/signal deaths) when that fails.
 # - The installer is fetched to a file, not piped: a failed or truncated curl
-#   can't hand bash a partial script. --retry rides out a slow network.
+#   can't hand bash a partial script. That fetch is bounded in TOTAL: curl
+#   resets --max-time on each retry, so --retry-max-time is what caps it.
+# - The Dec 18 stall was NOT that fetch: /opt/claude-cli held .claude/downloads/,
+#   which install.sh creates after its own fetch succeeds. It was install.sh's
+#   own downloads (download_file: a bare `curl -fsSL -o`, no retry, no timeout),
+#   which this step can't change. So the whole installer run is bounded by
+#   `timeout`: a stall now fails HERE, said as a stall, instead of waiting
+#   indefinitely. A good-network install takes ~14s (measured 2026-12-24).
 # - `set -e`, so the curl or the installer stops the step with its own rc.
 # - Then the two things later steps rely on are checked HERE, by name.
 RUN set -e; \
-    curl -fsSL --retry 3 --retry-delay 5 --connect-timeout 30 --max-time 300 \
+    curl -fsSL --connect-timeout 30 --max-time 60 --retry 3 --retry-delay 5 --retry-max-time 180 \
         -o /tmp/claude-install.sh https://claude.ai/install.sh; \
-    bash /tmp/claude-install.sh "$CLAUDE_VERSION"; \
+    timeout 600 bash /tmp/claude-install.sh "$CLAUDE_VERSION" || { rc=$?; \
+        [ "$rc" -eq 124 ] && echo "claude CLI install timed out after 600s: install.sh's downloads stalled (#157)" >&2; \
+        exit "$rc"; }; \
     rm -f /tmp/claude-install.sh; \
     for f in /opt/claude-cli/.local/bin/claude /opt/claude-cli/.claude.json; do \
         [ -e "$f" ] || { echo "claude CLI install incomplete: $f is missing after install.sh $CLAUDE_VERSION (#157)" >&2; exit 1; }; \

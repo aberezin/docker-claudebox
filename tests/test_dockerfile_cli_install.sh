@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # ok() always returns 0, so `[ … ] && ok … || bad …` can't take both arms.
-# shellcheck disable=SC2015
+# The single-quoted patterns are literal Dockerfile text, not expansions.
+# shellcheck disable=SC2015,SC2016
 # #157: the Dockerfile's claude CLI install fails at its own step, with the
 # installer's own message.
 #
@@ -54,6 +55,16 @@ fi
     || bad "the install step doesn't check for the binary and .claude.json"
 [[ "$run" == *'"$CLAUDE_VERSION"'* ]] \
     && ok "the pinned version reaches the installer" || bad "CLAUDE_VERSION isn't passed to the installer"
+# Bounded, not just failing (Arfy, #157 review). The property, not the numbers:
+# curl resets --max-time per retry, so only --retry-max-time caps the fetch; and
+# the Dec 18 stall was inside install.sh's own unbounded downloads, so only a
+# timeout around the installer run bounds that.
+[[ "$run" == *"--retry-max-time"* || "$run" != *"--retry"* ]] \
+    && ok "the installer fetch is bounded in total (--retry-max-time, since curl resets --max-time on each retry)" \
+    || bad "the installer fetch retries without --retry-max-time: its worst case is unbounded by --max-time"
+[[ "$run" =~ timeout\ [0-9]+\ bash\ /tmp/claude-install\.sh ]] \
+    && ok "the installer run itself is bounded by timeout (its own downloads have no timeout)" \
+    || bad "the installer run isn't wrapped in timeout: a stall inside install.sh waits indefinitely"
 
 echo "  dockerfile cli install: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]
