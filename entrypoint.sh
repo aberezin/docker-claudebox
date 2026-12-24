@@ -1890,15 +1890,18 @@ else
 		rm -f "$NO_CONTINUE_FILE"
 		dbg "no-continue flag set, skipping --continue"
 		CMD="$CMD && exec claude --dangerously-skip-permissions $SYSTEM_HINT_FLAG $INTERACTIVE_EXTRA"
+	elif _has_resume "$INTERACTIVE_EXTRA"; then
+		# `dridock start --resume <id>` (the remedy printed below): --resume and
+		# --continue together are contradictory; --resume is the explicit ask.
+		# BEFORE the #156 check: with --resume given, "starting a new one" would
+		# be false (claude resumes <id>, or says it can't), and it would print
+		# exactly when someone is recovering a session (Arfy, #156 review).
+		dbg "interactive: --resume given, not adding --continue"
+		CMD="$CMD && exec claude --dangerously-skip-permissions $SYSTEM_HINT_FLAG $INTERACTIVE_EXTRA"
 	elif _workspace_has_no_session; then
 		# #156: nothing to continue, so don't ask for it: interactive
 		# --continue would exit 1 with "No conversation found to continue".
 		echo "dridock: no earlier conversation in this workspace, starting a new one (#156)" >&2
-		CMD="$CMD && exec claude --dangerously-skip-permissions $SYSTEM_HINT_FLAG $INTERACTIVE_EXTRA"
-	elif _has_resume "$INTERACTIVE_EXTRA"; then
-		# `dridock start --resume <id>` (the remedy printed below): --resume and
-		# --continue together are contradictory; --resume is the explicit ask.
-		dbg "interactive: --resume given, not adding --continue"
 		CMD="$CMD && exec claude --dangerously-skip-permissions $SYSTEM_HINT_FLAG $INTERACTIVE_EXTRA"
 	else
 		# #128: no `|| exec claude` fallback. On 2026-11-16 `--continue` was

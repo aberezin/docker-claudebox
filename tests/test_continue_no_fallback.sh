@@ -156,10 +156,18 @@ else
         && ok "no session → claude runs WITHOUT --continue, the user's args kept" || bad "#156 branch ran: $(cat "$tmp/log") rc=$rc"
     sed -n "${nline},$((nline + 4))p" "$EP" | grep -q 'no earlier conversation in this workspace, starting a new one (#156)' \
         && ok "and it says so on one line" || bad "the #156 branch starts fresh silently"
-    local fline; fline="$(grep -n 'if \[ -f "\$NO_CONTINUE_FILE" \]' "$EP" | cut -d: -f1)"
+    local fline rline
+    fline="$(grep -n 'if \[ -f "\$NO_CONTINUE_FILE" \]' "$EP" | cut -d: -f1)"
+    rline="$(grep -n 'elif _has_resume "\$INTERACTIVE_EXTRA"; then' "$EP" | cut -d: -f1)"
     [ -n "$fline" ] && [ "$fline" -lt "$nline" ] && [ "$nline" -lt "$line" ] \
         && ok "order: no-continue file, then the #156 check, then the --continue launch" \
         || bad "branch order wrong: no-continue=$fline #156=$nline continue=$line"
+    # --resume wins over the #156 check: in a workspace with no transcripts,
+    # `dridock start --resume <id>` must not print "starting a new one"
+    # (it resumes <id>, or claude says it can't; Arfy, #156 review).
+    [ -n "$rline" ] && [ "$rline" -lt "$nline" ] \
+        && ok "order: --resume is checked BEFORE the no-session check, so the #156 line can't contradict a resume" \
+        || bad "the #156 check comes before --resume (resume=$rline #156=$nline): --resume <id> in an empty workspace prints 'starting a new one'"
 fi
 
 # 4. The stale-registration prune (proven on 2026-11-17: with a dead
