@@ -116,12 +116,11 @@ below runs against the exact commit that will be tagged, with the new version in
    builds the minimal `:test` image before the first test runs; on the `docker` backend
    (in-container) it only builds the image — confirmed from that side by its own setup line,
    `docker backend: building the test image on the ambient daemon (no test VM)...` — which is why
-   this step is cheap for Bear and not for Arfy. Seven runs across 6.1.0, 6.1.1 and 6.1.2, sorted:
-   **65s, 71s, 73s, 75s, 139s, 299s, 299s**. Most take **65-75s**; the outliers are **139s and
-   299s**, and **the cause is not established**: the two slowest were 299s to the second, which
-   looks like something waiting out a fixed timeout rather than a variable cost — but 139s fits
-   neither that nor the fast group. Expect anywhere in 65-299s, nearly all of it silent. **It has
-   not hung.** All seven are from **one** Mac and two macOS accounts, so this describes that host,
+   this step is cheap for Bear and not for Arfy. Eight runs across 6.1.0-6.2.0, sorted:
+   **65s, 71s, 73s, 75s, 96s, 139s, 299s, 299s**. **The cause is not established**: the two
+   slowest were 299s to the second, which looks like a fixed timeout rather than a variable cost.
+   Expect anywhere in 65-299s, nearly all of it silent. **It has not hung.** All eight are from
+   **one** Mac and two macOS accounts, so this describes that host,
    not the sweep: another machine could be tighter or worse.
 
    **To find out which step it is**, on the next slow run: `setup()` prints two lines before the
