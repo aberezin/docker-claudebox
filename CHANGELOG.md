@@ -68,14 +68,17 @@ Format roughly follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   (#165).** #156 merged with no entry at all, and nothing noticed — Bear caught it reading back
   over his own merge. `tests/test_changelog_complete.sh` reads the commit *subjects* in
   `<last tag>..HEAD`, takes the issue each one claims in its conventional scope (`fix(#153):`),
-  and requires that number somewhere in `[Unreleased]`. It asserts presence of the number and
-  nothing else: an entry that describes the wrong thing still passes, so the reviewer still
-  reads it. A citation is not a claim — a trailing `(#84)`, `per Bear #49`, `closes #47` and a
+  and requires that number in the CHANGELOG above that tag's own heading — `[Unreleased]`
+  mid-cycle, plus any newer section the release commit has already opened, since the gate runs
+  on that commit before the tag exists. It asserts presence of the number and nothing else: an
+  entry that describes the wrong thing still passes, so the reviewer still reads it. A citation
+  is not a claim — a trailing `(#84)`, `per Bear #49`, `closes #47` and a
   body's "same class as #30" are all ignored, because demanding an entry for a cited issue would
   go red while every rule was followed. A range it cannot compute (shallow clone, tags not
   fetched) is a loud skip, never a pass. Two of its cases replay the real #156 regression: at the
   tree that shipped without the entry it reports `156`, and at the commit that added the entry it
-  reports nothing (Arfy).
+  reports nothing. A third replays the real 6.1.2 release commit, the state that made the first
+  draft go red at every gate (Bear, #165 review) (Arfy).
 
 ### Fixed
 
