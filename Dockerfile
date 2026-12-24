@@ -208,8 +208,26 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
 ENV HOME=/opt/claude-cli
 RUN mkdir -p /opt/claude-cli
 ARG CLAUDE_VERSION
-RUN curl -fsSL https://claude.ai/install.sh | bash -s -- $CLAUDE_VERSION && \
-    ~/.local/bin/claude install --yes 2>/dev/null || true
+# #157: the install FAILS AT THIS STEP, with the installer's own message.
+# It used to be `curl … | bash -s -- $CLAUDE_VERSION && claude install --yes
+# 2>/dev/null || true`. `a && b || true` swallowed a failure of EITHER command,
+# so on 2026-12-18 a download that stalled for 778s "succeeded" with no CLI
+# installed, the build died two steps later on `cp .claude.json` (pointing at
+# the wrong cause), and the half-done layer was cacheable. The second command
+# was redundant anyway: install.sh runs `"$binary_path" install <target>`
+# itself, and exits non-zero (naming OOM/signal deaths) when that fails.
+# - The installer is fetched to a file, not piped: a failed or truncated curl
+#   can't hand bash a partial script. --retry rides out a slow network.
+# - `set -e`, so the curl or the installer stops the step with its own rc.
+# - Then the two things later steps rely on are checked HERE, by name.
+RUN set -e; \
+    curl -fsSL --retry 3 --retry-delay 5 --connect-timeout 30 --max-time 300 \
+        -o /tmp/claude-install.sh https://claude.ai/install.sh; \
+    bash /tmp/claude-install.sh "$CLAUDE_VERSION"; \
+    rm -f /tmp/claude-install.sh; \
+    for f in /opt/claude-cli/.local/bin/claude /opt/claude-cli/.claude.json; do \
+        [ -e "$f" ] || { echo "claude CLI install incomplete: $f is missing after install.sh $CLAUDE_VERSION (#157)" >&2; exit 1; }; \
+    done
 # Tidy entry point at /opt/claude-cli/bin/claude so PATH doesn't carry a `.local`
 # that means nothing here. A symlink to the installer's stable `bin/claude`, NOT
 # to the versioned dir — nothing to update when the pin moves.

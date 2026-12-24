@@ -29,6 +29,18 @@ Format roughly follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Fixed
+- **The image build fails at the claude CLI install step when the install fails, with the
+  installer's own message** (#157). The step was `curl … | bash … && claude install --yes 2>/dev/null
+  || true`, which swallowed a failure of either command. On 2026-12-18 a download that stalled for
+  778s "succeeded" with no CLI installed, and the build then died on `cp .claude.json`, an error
+  that points at the wrong cause, with the half-done layer cacheable. Now the step runs under
+  `set -e`, fetches `install.sh` to a file with `--retry` and a timeout instead of piping it, and
+  checks the binary and `.claude.json` before moving on. The extra `claude install --yes` is gone:
+  `install.sh` already runs the install itself and exits non-zero on failure. Measured: the fixed
+  stage builds in 32s with CLI 2.1.319. With `CLAUDE_VERSION=0.0.0-bogus` it fails at the install
+  step with "Couldn't install Claude Code … status code 404", where the old one failed three steps
+  later on `claude --version` (exit 127). `tests/test_dockerfile_cli_install.sh` pins the step's
+  shape.
 - **`test_deprecation_deadlines` could be silently neutralised by where it was run** (#155). Its
   noise filter was `grep -v "tests/.tmp\|/logs/\|/roadmap.md\|test_deprecation_deadlines"`
   matched against **absolute** paths, since every call site passes `"$REPO/…"`. Run from a git
