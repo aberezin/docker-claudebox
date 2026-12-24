@@ -28,6 +28,16 @@ Format roughly follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [6.1.2] - 2026-12-24
+
+Not breaking; fixes only. The ones you will notice: a brand-new project's first `dridock start`
+works again (#156); with `GH_TOKEN` set, `git push https://github.com/…` is authenticated in the
+full image, as the guidance always said (#158); and a stalled claude CLI download fails the image
+build at the step that stalled, with the installer's own message (#157).
+
+To upgrade: `./install.sh`, then in each project `dridock down && dridock start`.
+
+
 ### Fixed
 - **A new project's first `dridock start` works** (#156, reported by Alan). Interactive
   `claude --continue` with no conversation prints "No conversation found to continue" and exits 1.
