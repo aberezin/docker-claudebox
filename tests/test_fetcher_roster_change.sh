@@ -167,7 +167,10 @@ hook user-prompt-submit "$plain"
 [ -z "$out" ] && ok "a project that never had a roster stays silent, even with another project's fetcher running" \
     || bad "an ordinary project was warned: $out"
 mv "$inbox.pid" "$inbox.pid.away"; hook user-prompt-submit "$proj"; mv "$inbox.pid.away" "$inbox.pid"
-[ -z "$out" ] && ok "no pidfile isn't read as a live fetcher" || bad "missing pidfile: $out"
+[ -z "$out" ] && ok "no pidfile → silent" || bad "missing pidfile: $out"
+# $$ is alive and isn't a fetcher, so only the command-line guard can reject it (Arfy).
+echo $$ > "$inbox.pid"; hook user-prompt-submit "$proj"; echo "$p5" > "$inbox.pid"
+[ -z "$out" ] && ok "a live pid that isn't a fetcher isn't reported" || bad "a live non-fetcher pid was reported: $out"
 
 # 11. The stub above IMITATES two lines of the real CLI. Tie the lib's parsers to
 #     the code that prints them, or a reworded line leaves this suite green (Arfy).
