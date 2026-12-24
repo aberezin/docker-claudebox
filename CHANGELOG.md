@@ -41,6 +41,21 @@ Format roughly follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   step with "Couldn't install Claude Code … status code 404", where the old one failed three steps
   later on `claude --version` (exit 127). `tests/test_dockerfile_cli_install.sh` pins the step's
   shape.
+- **With `GH_TOKEN` set, `git push https://github.com/…` is authenticated, as the baked guidance
+  always said** (#158, from a framework-bug report). No credential helper was configured, so git
+  asked for a username and failed (`could not read Username for 'https://github.com'`), while every
+  claudebot's `CLAUDE.md` said https pushes were pre-wired. Now the entrypoint, as root on every
+  start, writes one helper scoped to `https://github.com` (`!gh auth git-credential`) when
+  `GH_TOKEN` is set and `gh` exists (the full image). Otherwise it **removes** it: a left-over
+  helper in `/etc/gitconfig`, which survives `docker start`, would serve `gh`'s *stored* token.
+  That's #10's account-hijack, measured on gh 2.45.0: the helper returns the env token when
+  `GH_TOKEN` is set, and the stored one when it isn't. One `dridock: git:` line per start says
+  which. The minimal image has no `gh`, so it says to use SSH there. Other hosts keep #10's
+  SSH path. The token never reaches disk or argv. `docs/design/git-and-api-auth.md` and the
+  guidance now state this. Verified live in the 6.1.1 full image: a push `--dry-run` succeeds
+  with the token; with the token removed in the same container, the helper is gone and the
+  push is refused. `tests/test_github_credential.sh`: 11 cases, red with the removal skipped
+  or the `gh` gate dropped.
 - **`test_deprecation_deadlines` could be silently neutralised by where it was run** (#155). Its
   noise filter was `grep -v "tests/.tmp\|/logs/\|/roadmap.md\|test_deprecation_deadlines"`
   matched against **absolute** paths, since every call site passes `"$REPO/…"`. Run from a git

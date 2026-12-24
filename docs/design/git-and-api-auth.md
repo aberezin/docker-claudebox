@@ -9,8 +9,9 @@ Two roles, two mechanisms, kept apart:
 1. **Git operations** (clone / fetch / pull / push): **SSH only**, via the container's
    `~/.ssh/claudebox/id_ed25519` key. One keypair, added to each git host you use.
    Works uniformly across GitHub, GitLab, Bitbucket, Gitea, self-hosted, air-gapped —
-   any provider that speaks SSH-git. The harness does **not** install a git credential
-   helper; git-over-HTTPS falls through to SSH.
+   any provider that speaks SSH-git. The harness installs **one** git credential helper:
+   for `https://github.com` only, only while `GH_TOKEN` is set, in the full image (#158,
+   below). Every other host's git-over-HTTPS falls through to SSH.
 2. **API operations** (`gh issue`, `glab mr`, `gh api`, any provider REST/GraphQL):
    **per-provider tokens** in `.dridock/secrets.env`
    (`GH_TOKEN`, `GITLAB_TOKEN`, `BITBUCKET_TOKEN`, `GITEA_TOKEN`, …). Each provider CLI
@@ -65,9 +66,25 @@ persists it to a per-container sidecar that the entrypoint re-reads on each star
 - **Exports each `KEY=VALUE` from the secrets sidecar into the environment.** Provider
   CLIs (`gh`, `glab`, `hub`) pick up their own env var automatically.
 - **Does NOT run `gh auth setup-git`.** This was the credential-helper hijack root
-  cause. `git-over-HTTPS` now falls through to SSH the same way it does on the Mac.
-- **Does NOT set `credential.https://<host>.helper`.** No harness-owned credential
-  helper anywhere — one less thing to get wrong.
+  cause: an unscoped helper that served whatever token `gh` had stored.
+- **Sets exactly one helper, `credential.https://github.com.helper = !gh auth git-credential`,
+  and only while it's safe (#158).** The baked guidance always told claudebots that with
+  `GH_TOKEN` set, `git push https://…` was authenticated, and with no helper it wasn't
+  ("could not read Username"). The hijack was `gh`'s helper serving the token stored in
+  `~/.config/gh/hosts.yml` while `gh api` used the env one. Measured on gh 2.45.0 (the
+  image's), with a decoy token stored in `hosts.yml`: with `GH_TOKEN` set, the helper
+  returns the **env** token; with it unset, it returns the stored decoy. So the
+  entrypoint, as root, on every start:
+  - **with `GH_TOKEN` set and `gh` present (the full image):** writes the github.com-scoped
+    helper to `/etc/gitconfig`;
+  - **otherwise:** actively removes it, since `/etc/gitconfig` survives `docker start` and a
+    left-over helper would serve the stored token after `GH_TOKEN` is pulled. With
+    `GH_TOKEN` set but no `gh` (the minimal image), it says https to github.com isn't
+    authenticated there.
+
+  One `dridock: git:` line per start says which. The token never reaches disk or argv:
+  `gh` reads it from the env when git asks. Other hosts are untouched, so the
+  SSH-for-git rule stands.
 - **Pre-seeds `~/.ssh/known_hosts`** with `github.com`, `gitlab.com`, `bitbucket.org`,
   `codeberg.org` via `ssh-keyscan` on the first container start (versioned stamp
   `~/.ssh/.dridock-known-hosts-seeded-v1`). Best-effort — a network failure at boot
@@ -121,10 +138,9 @@ start, so a running container picks up rotations without a rebuild).
   `.dridock/secrets.env`. The verb was removed in 6.0.0 (#135).
 - Existing `GH_TOKEN` entries keep working — the token is still injected into env; only
   the `gh auth setup-git` boot step goes away.
-- Users who relied on the credential-helper for `git push https://github.com/…` need
-  to switch their `origin` remote to SSH (`git remote set-url origin
-  git@github.com:owner/repo.git`), or explicitly install a credential helper of their
-  own choosing. The harness stays out of it.
+- `git push https://github.com/…` with `GH_TOKEN` set works again from 6.1.2 in the full
+  image, through the scoped helper above (#158). In the minimal image, or for any other
+  host, use SSH (`git remote set-url origin git@github.com:owner/repo.git`).
 
 ## Secret handling: never on a command line
 

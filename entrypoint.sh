@@ -605,8 +605,12 @@ anything you tell the human to run.
 - Need a NEW secret from the human? Ask them to add a line to `.dridock/secrets.env`
   (or to bootstrap with `--gh-token` / `--secrets-file`) — never ask them to paste it
   as a command argument or inline in a prompt.
-- GitHub is pre-wired: if `GH_TOKEN` is set, `gh` and `git push https://…` are already
-  authenticated (no `gh auth login`). Pass secrets to sibling workloads through their
+- GitHub is pre-wired in the **full** image: if `GH_TOKEN` is set, `gh` and
+  `git push https://github.com/…` are already authenticated (no `gh auth login`, and
+  don't run `gh auth setup-git`: the harness configures the github.com helper on every
+  start, and removes it when `GH_TOKEN` is gone). Every start logs one `dridock: git:`
+  line saying which. The **minimal** image has no `gh`, so use SSH there. Never put
+  a token in a remote URL. Pass secrets to sibling workloads through their
   environment (`docker run -e NAME` inheriting from your env, or an env-file) — never
   baked into an image layer.
 
@@ -1282,10 +1286,58 @@ fi
 # gh / glab / etc.) are loaded by _load_env_sidecar() ABOVE the mode dispatch — as real
 # exports in this shell, never as `export K=V` inside the CMD string, which would publish
 # every value in world-readable /proc/1/cmdline. See the block comment there before moving
-# this. The harness deliberately does NOT install a git credential helper — git-over-HTTPS
-# falls through to SSH via ~/.ssh/claudebox/id_ed25519 (path kept from 2.x for one
-# deprecation cycle), the provider-agnostic path for git ops (#10). See
+# this. Git ops are provider-agnostic over SSH via ~/.ssh/claudebox/id_ed25519 (#10), with
+# ONE exception below: https to github.com when GH_TOKEN is set (#158). See
 # docs/design/git-and-api-auth.md.
+
+# >>> github_credential (#158) -- tests/test_github_credential.sh runs this block
+# git over https to github.com authenticates with GH_TOKEN, through gh, on every start.
+#
+# WHY (#158): the guidance written into every claudebot's CLAUDE.md says that with
+# GH_TOKEN set, `git push https://…` is already authenticated. It wasn't: nothing
+# set a credential helper, so git asked for a username and failed ("could not read
+# Username for 'https://github.com'"). A claudebot's own `gh auth setup-git` writes
+# ~/.gitconfig, which isn't persisted, so it's lost on every recreate.
+#
+# Why this is safe where #10's removal of `gh auth setup-git` was right:
+# - SCOPED to https://github.com. Every other host keeps #10's SSH path.
+# - The token never touches disk or argv: the helper is `gh auth git-credential`,
+#   and gh reads GH_TOKEN from the env when git asks. Do NOT "simplify" this into
+#   an https://$GH_TOKEN@github.com remote; a credential may never appear in argv.
+# - #10's hijack was gh's helper serving the token STORED in ~/.config/gh/hosts.yml
+#   while gh api used the env one: two accounts. Measured on gh 2.45.0 (this image),
+#   with a decoy token stored in hosts.yml: GH_TOKEN set → the helper returns the
+#   ENV token; GH_TOKEN unset → it returns the stored decoy. So the helper is
+#   installed ONLY while GH_TOKEN is set, and ACTIVELY REMOVED otherwise. /etc/gitconfig
+#   is the container's filesystem, which survives `docker start`, so merely
+#   skipping the write would leave a helper that serves hosts.yml after the token
+#   is pulled from secrets.env.
+# - Gated on gh too: the minimal image has no gh, and a helper naming it would
+#   only add "gh: not found" in front of the same failure.
+# Root phase (`--system`); the CMD string runs as claude and can't write it.
+_configure_github_credential() {
+	local key="credential.https://github.com.helper"
+	if [ -n "${GH_TOKEN:-}" ] && command -v gh >/dev/null 2>&1; then
+		if git config --system --replace-all "$key" '!gh auth git-credential'; then
+			echo "dridock: git: https to github.com authenticates with GH_TOKEN (through gh) (#158)" >&2
+		else
+			echo "dridock: git: couldn't set the github.com credential helper in /etc/gitconfig; https pushes to github.com won't authenticate (#158)" >&2
+		fi
+		return 0
+	fi
+	# rc 5 = nothing to unset, which is the normal case.
+	local rc=0
+	git config --system --unset-all "$key" 2>/dev/null || rc=$?  # swallow-ok: rc is read on the next line; 5 means nothing was set
+	if [ "$rc" -ne 0 ] && [ "$rc" -ne 5 ]; then
+		echo "dridock: git: couldn't remove a stale github.com credential helper from /etc/gitconfig (git config rc $rc); it would serve gh's STORED token (#158)" >&2
+	fi
+	if [ -n "${GH_TOKEN:-}" ]; then
+		echo "dridock: git: GH_TOKEN is set but this image has no gh (the minimal variant), so https pushes to github.com aren't authenticated; use SSH, or the full image (#158)" >&2
+	fi
+	return 0
+}
+# <<< github_credential
+_configure_github_credential
 
 # ── SSH host-key seeding for git-over-SSH (#10) ───────────────────────────────
 # 3.0 removed `gh auth setup-git`, so first-connect `git pull|push` via SSH
