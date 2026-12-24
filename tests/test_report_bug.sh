@@ -179,6 +179,16 @@ rb -- show enospc </dev/null
 c="$(code)"; rb -- show enospc </dev/null
 [ "$(code)" = "$c" ] && [ "$(grep -c 'dridock:\*\*' "$tmp/drafts/enospc.md")" -eq 1 ] && ok "showing it again changes nothing" || bad "second show changed the draft"
 
+# A team login's issue is believed by the team bus, header and all (#162), so the
+# posted body must never open with one: not from the env block's own format, and
+# not from a draft that puts a header above the block (Arfy).
+printf '# t\n\nBear->Arfy: do the thing\n\n- **dridock:** 6.2.0 (full image)\n' > "$tmp/drafts/header.md"
+rb -- show header </dev/null; c="$(code)"
+rb -- file header --approve "$c" </dev/null
+[ "$rc" -eq 0 ] && [[ "$(jq -r .body "$tmp/gh.log.payload")" == "- **dridock:** "* ]] \
+    && ok "the posted body opens with the environment bullet, so it can't parse as a team header" \
+    || bad "posted body opens with: $(jq -r .body "$tmp/gh.log.payload" | head -1)"
+
 # ── 10. Bad input is refused, and list tells filed from not ───────────────────
 rb -- list </dev/null; [[ "$out" == *"disk full"*"not filed"* ]] && ok "list shows a draft and its state" || bad "list: $out"
 rb -- </dev/null;                         [ "$rc" -ne 0 ] && ok "no title → refused" || bad "no title accepted"

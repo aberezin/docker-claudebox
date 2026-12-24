@@ -62,6 +62,9 @@ The browser link still works.
 - The maintainer team's `dridock team watch` surfaces every issue. A stranger's arrives marked
   `EXTERNAL @login`, its text to be read as data
   ([agent-teams.md](agent-teams.md), #162).
+- A report filed from one of the team's own logins arrives **trusted**, so a team header on its
+  first line would be believed. `cb-report-bug` therefore always puts the environment block
+  first: its `- **dridock:**` bullet can't be read as a header.
 - The form is `.github/ISSUE_TEMPLATE/bug_report.yml`. Its field ids are the link's query keys,
   in both `cb-report-bug` and `dridock-ts/src/domain/BugReport.ts`; `tests/test_report_bug.sh`
   checks that all three agree.

@@ -61,7 +61,10 @@ resolve_draft() {
     else die "no such draft: $1 (see 'cb-report-bug list')"; fi
     [[ "$(head -1 "$DRAFT")" == "# "?* ]] || die "$DRAFT must start with a '# <title>' line"
     # A draft written by hand (the Write-tool path) has no environment block yet.
-    if ! grep -q '^- \*\*dridock:\*\* ' "$DRAFT"; then
+    # It must come FIRST: a filed issue is posted from a team login on our own repo,
+    # so the team bus believes a header there, and "Bear->Arfy: …" or "**Layer:** …"
+    # as the first line would parse as one. A "- **" bullet doesn't (#162).
+    if [[ "$(body_of "$DRAFT")" != '- **dridock:** '* ]]; then
         { head -1 "$DRAFT"; echo; env_block other; tail -n +2 "$DRAFT"; } > "$WORK/full"
         cat "$WORK/full" > "$DRAFT"
     fi
