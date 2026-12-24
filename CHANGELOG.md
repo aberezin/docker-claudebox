@@ -28,6 +28,18 @@ Format roughly follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [6.2.0] - 2026-12-24
+
+Not breaking for projects. The ones you will notice: a dridock bug is reported as a public GitHub
+issue, and only once you approve the draft (#160); git no longer refuses the workspace with
+"detected dubious ownership" (#153); and the team bus marks anything not posted by your team's
+GitHub accounts as EXTERNAL (#162).
+
+To upgrade: `./install.sh`, then in each project `dridock down && dridock start`. **If you run an
+agent team,** upgrade every host account and container first, and only then add `github_logins:`
+to `.dridock/agents.yml`: an older `dridock` refuses a roster that has it. Until it's added, every
+GitHub message shows as EXTERNAL.
+
 ### Security
 
 - **The team bus no longer believes a message header from outside the team (#162).** A header
