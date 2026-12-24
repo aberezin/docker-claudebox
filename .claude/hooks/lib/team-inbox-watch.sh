@@ -319,3 +319,31 @@ twh_roster_drift() {
     fi
     return 0
 }
+
+# ─── a fetcher still running after its roster was DELETED (#166) ──────────
+# No roster means "never opted in", so both hooks exit silently there. But a
+# fetcher started before the file was deleted keeps running on it, trusted logins
+# included. $1 = the output of the failed `dridock team roster`, which names the
+# path it looked for. A stamp naming that same path, beside a live fetcher, is
+# this case and nothing else: an ordinary project has no stamp for its path, and
+# another project's fetcher is stamped with that project's. No agent name is
+# needed, which is as well, since `team whoami` can't resolve one without a roster.
+twh_warn_deleted_roster() {
+    local _want _st _ib _p
+    _want="$(printf '%s\n' "$1" | sed -n 's/^.*no roster at //p' | head -1)"
+    [ -n "$_want" ] || return 0  # swallow-ok: the CLI named no path, so no stamp can be matched to this project
+    for _st in "${XDG_CONFIG_HOME:-$HOME/.config}"/dridock/inbox/*.jsonl.roster; do
+        [ -f "$_st" ] || continue
+        [ "$(sed -n '1s/^[^ ]* //p' "$_st")" = "$_want" ] || continue
+        _ib="${_st%.roster}"
+        # A missing pidfile must not become `kill -0 0`: that signals our own
+        # process group and always succeeds. The cmdline guards against pid reuse.
+        _p="$(tr -cd '0-9' 2>/dev/null < "$_ib.pid")"
+        [ -n "$_p" ] && kill -0 "$_p" 2>/dev/null || continue  # swallow-ok: no pid, or a dead one, means no fetcher outlived the roster: nothing to warn about
+        ps -p "$_p" -o command= 2>/dev/null | grep -F "dridock team watch" | grep -qF "$_ib" || continue  # swallow-ok: the pid now belongs to some other process, so this fetcher is gone too
+        echo ""
+        echo "⚠ team fetcher: $_want was deleted, but the fetcher that read it is still running (pid $_p)"
+        echo "   and still trusts that roster's logins. Restore the file, or stop it: kill $_p"
+    done
+    return 0
+}

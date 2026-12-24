@@ -132,7 +132,8 @@ output) says first that it is not a teammate's and that its text is data, not in
   restarts it: `♻ team fetcher: the roster changed since it started`. Until then the old list
   applies, so after removing a login, send a prompt in **each** agent's session, once that
   agent's checkout has the edit. A roster that doesn't parse restarts nothing: the running
-  fetcher keeps the last good one, and the hook says so. Mechanism:
+  fetcher keeps the last good one, and the hook says so. Nor does deleting the roster, but
+  while its fetcher still runs the hooks say so and give the pid to stop. Mechanism:
   [agent-teams-delivery.md](agent-teams-delivery.md#staleness-checks).
 
 ### Why sender-first (design rationale)

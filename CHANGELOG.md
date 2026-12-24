@@ -96,7 +96,8 @@ Format roughly follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   message. The fetcher now records a hash of the roster it parsed, `dridock team roster` prints
   the current one, and the prompt and session-start hooks restart the fetcher when they differ,
   naming the cause. Comment-only edits don't count. A roster that doesn't parse restarts
-  nothing, and the hook now says the running fetcher is still on the last good one. A fetcher
+  nothing, and the hook now says the running fetcher is still on the last good one. A deleted
+  roster is reported too, with the pid to stop, if its fetcher is still running. A fetcher
   running on another checkout's differing roster is reported, not restarted. Restarts, version
   ones included, now wait out the 60s respawn backoff instead of stopping a fetcher that
   couldn't be replaced yet. Needs the new `dridock` on each side: `./install.sh` per host

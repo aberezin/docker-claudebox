@@ -51,10 +51,13 @@ fi
 #   * → any other failure (malformed yaml, empty roster, permission) →
 #       user opted in but roster is broken → surface loudly, still exit 0
 #       so the session starts.
+# shellcheck source=lib/team-inbox-watch.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib/team-inbox-watch.sh"
 _roster_out="$(dridock team roster 2>&1)"; _roster_rc=$?
 case $_roster_rc in
     0) ;;
-    2) exit 0 ;;
+    2) twh_warn_deleted_roster "$_roster_out"   # silent unless a fetcher outlived it (#166)
+       exit 0 ;;
     *) echo ""
        echo "⚠ team-bus OFF for this session — roster is broken:"
        printf '%s\n' "$_roster_out" | sed 's/^/  /'
@@ -106,8 +109,6 @@ else
     exit 0
 fi
 
-# shellcheck source=lib/team-inbox-watch.sh
-. "$(dirname "${BASH_SOURCE[0]}")/lib/team-inbox-watch.sh"
 
 # ─── convention paths ────────────────────────────────────────────────
 _xdg="${XDG_CONFIG_HOME:-$HOME/.config}"

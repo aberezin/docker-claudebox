@@ -38,7 +38,8 @@ inbox=""; once=0; prev=""
 for a in "$@"; do [ "$prev" = --inbox ] && inbox="$a"; [ "$a" = --once ] && once=1; prev="$a"; done
 case "${1:-} ${2:-}" in
     "--version ")  echo "dridock 9.9.9" ;;
-    "team roster") if grep -q BROKEN "$r"; then echo "malformed roster at $r" >&2; exit 1; fi
+    "team roster") if [ ! -e "$r" ]; then echo "❌ agent-teams: no roster at $r" >&2; exit 2; fi
+                   if grep -q BROKEN "$r"; then echo "malformed roster at $r" >&2; exit 1; fi
                    echo "team roster:"
                    [ -n "${STUB_OLD:-}" ] || echo "  fingerprint: $(fp) $r" ;;
     "team whoami") echo Tester ;;
@@ -153,7 +154,29 @@ alive "$p5" && [ "$p5" != "$p4" ] && [[ "$out" == *"no roster stamp"* ]] && [ -s
 hook session-start "$proj"
 [ "$(pid)" = "$p5" ] && ok "and not again on the next session" || bad "restarted again: $p5 → $(pid)"
 
-# 10. Across all of it, never two writers on one inbox.
+# 10. The roster is deleted: the most complete edit there is. rc 2 is normally
+#     silent ("never opted in"), so only THIS project's live fetcher breaks that.
+rm "$proj/.dridock/agents.yml"
+hook user-prompt-submit "$proj"
+[ "$(pid)" = "$p5" ] && [[ "$out" == *"$proj/.dridock/agents.yml was deleted"*"kill $p5"* ]] \
+    && ok "a deleted roster with its fetcher still running is reported, with the pid to stop" || bad "deleted roster: $out"
+hook session-start "$proj"
+[[ "$out" == *"was deleted"*"kill $p5"* ]] && ok "SessionStart reports it too" || bad "deleted roster at SessionStart: $out"
+local plain="$tmp/plain"; mkdir -p "$plain/.dridock"; ( cd "$plain" && git init -q . )
+hook user-prompt-submit "$plain"
+[ -z "$out" ] && ok "a project that never had a roster stays silent, even with another project's fetcher running" \
+    || bad "an ordinary project was warned: $out"
+mv "$inbox.pid" "$inbox.pid.away"; hook user-prompt-submit "$proj"; mv "$inbox.pid.away" "$inbox.pid"
+[ -z "$out" ] && ok "no pidfile isn't read as a live fetcher" || bad "missing pidfile: $out"
+
+# 11. The stub above IMITATES two lines of the real CLI. Tie the lib's parsers to
+#     the code that prints them, or a reworded line leaves this suite green (Arfy).
+grep -qF '`  fingerprint: ${' "$_FRC_DIR/../dridock-ts/src/cli/commands/TeamCommand.ts" \
+    && ok "TeamCommand.ts prints the '  fingerprint: ' prefix the lib parses" || bad "TeamCommand.ts no longer prints '  fingerprint: '"
+grep -qF 'no roster at ${' "$_FRC_DIR/../dridock-ts/src/services/AgentRoster.ts" \
+    && ok "AgentRoster.ts prints the 'no roster at <path>' the lib parses" || bad "AgentRoster.ts no longer prints 'no roster at <path>'"
+
+# 12. Across all of it, never two writers on one inbox.
 local n=0 q
 while read -r q; do alive "$q" && n=$((n + 1)); done < "$tmp/pids"
 [ "$n" -eq 1 ] && ok "exactly one fetcher is running after every restart above" || bad "$n fetchers running"

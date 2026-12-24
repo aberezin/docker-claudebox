@@ -32,10 +32,13 @@ command -v dridock >/dev/null 2>&1 || exit 0  # swallow-ok: no dridock on PATH m
 
 # ─── opt-in gate + roster health (#85). See team-watch-session-start.sh
 # for the full comment; keep in sync.
+# shellcheck source=lib/team-inbox-watch.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib/team-inbox-watch.sh"
 _roster_out="$(dridock team roster 2>&1)"; _roster_rc=$?
 case $_roster_rc in
     0) ;;
-    2) exit 0 ;;
+    2) twh_warn_deleted_roster "$_roster_out"   # silent unless a fetcher outlived it (#166)
+       exit 0 ;;
     *) echo ""
        echo "⚠ team-bus OFF for this session — roster is broken:"
        printf '%s\n' "$_roster_out" | sed 's/^/  /'
@@ -73,8 +76,6 @@ if [ -n "$_payload" ] && command -v jq >/dev/null 2>&1; then
     _session_id="$(printf '%s' "$_payload" | jq -r '.session_id // empty' 2>/dev/null || true)"  # swallow-ok: unparsable payload means no session id; handled below
 fi
 
-# shellcheck source=lib/team-inbox-watch.sh
-. "$(dirname "${BASH_SOURCE[0]}")/lib/team-inbox-watch.sh"
 
 # Convention paths.
 _xdg="${XDG_CONFIG_HOME:-$HOME/.config}"
