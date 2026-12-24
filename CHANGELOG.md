@@ -29,6 +29,18 @@ Format roughly follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Fixed
+- **A new project's first `dridock start` works** (#156, reported by Alan). Interactive
+  `claude --continue` with no conversation prints "No conversation found to continue" and exits 1.
+  #128 had assumed it exits 0, which is true only for `-p`. So since 6.0.0 a brand-new project
+  couldn't start, and the #128 hint pointed at a `--resume` with nothing to resume. Now the
+  interactive path skips `--continue` when it can be sure the workspace has no conversation yet:
+  no transcript in its directory, and, for a very long path that claude may have shortened, none
+  sharing its first 100 characters. It says so in one line:
+  `dridock: no earlier conversation in this workspace, starting a new one (#156)`. Any doubt keeps
+  `--continue`, so a refusal of a real session still shows the resume hint (#128). An explicit
+  `--resume <id>` is checked first, so that line never contradicts a resume. `-p` is unchanged.
+  `tests/test_continue_no_fallback.sh`: 17 → 26 cases. Workaround on older versions:
+  `dridock start --no-continue` once.
 - **The image build fails at the claude CLI install step when the install fails, with the
   installer's own message** (#157). The step was `curl … | bash … && claude install --yes 2>/dev/null
   || true`, which swallowed a failure of either command. On 2026-12-18 a download that stalled for
