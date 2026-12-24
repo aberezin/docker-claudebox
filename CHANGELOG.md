@@ -45,7 +45,9 @@ Format roughly follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   **What you'll notice:** a roster with no `github_logins:` trusts nobody, so after upgrading
   every GitHub event shows as EXTERNAL and `team watch` prints a one-line nudge at start. Add
   your team's login(s) to fix it. Add the key only once everyone reading that roster runs
-  6.2.0: older binaries refuse unknown roster keys. `team roster` prints the list. The inbox
+  6.2.0, the in-container binary included (it is baked into the image, so it upgrades only
+  after `./install.sh` **and** `dridock down && dridock start`): older binaries refuse unknown
+  roster keys, and the team bus goes off, loudly, until they're upgraded. `team roster` prints the list. The inbox
   line gains `author`, `trust`, `externalReason` and `claimedSender`; older lines still parse.
 
 ## [6.1.2] - 2026-12-24

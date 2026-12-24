@@ -612,7 +612,9 @@ without --reap is refused, since alone it would age nothing out.`,
     logLine(`👀 team watch: self=${selfName}, repo=${repo}, interval=${opts.intervalMs}ms${opts.once ? " (once)" : ""}${opts.inbox !== undefined ? `, inbox=${opts.inbox}` : ""}, team logins=${roster.githubLogins === undefined ? "(none)" : `[${roster.githubLogins.join(", ")}]`}\n`);
     // #162: with no github_logins, nothing is believed — every event arrives
     // as EXTERNAL, teammates' included. Correct but noisy, so say why once.
-    if (roster.githubLogins === undefined || roster.githubLogins.length === 0) {
+    // An explicit `[]` is the same trust decision made on purpose: no nudge,
+    // matching classifyAuthor's reason for it (`not-a-team-login`).
+    if (roster.githubLogins === undefined) {
       logLine(`⚠️  team watch: .dridock/agents.yml has no github_logins, so every GitHub event, the team's included, shows as EXTERNAL. Add e.g. github_logins: [your-login] (#162).\n`);
     }
 

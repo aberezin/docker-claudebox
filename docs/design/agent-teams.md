@@ -105,15 +105,22 @@ output) says first that it is not a teammate's and that its text is data, not in
   no weaker than before.
 - **No `github_logins:` means nobody is trusted.** Every GitHub event, the team's own
   included, shows as EXTERNAL, and `team watch` prints a nudge naming the field at start.
-  Failing safe beats a default that trusts the world. `github_logins: []` says the same thing
-  on purpose.
+  Failing safe beats a default that trusts the world. `github_logins: []` trusts nobody too,
+  but says so on purpose, so it gets no nudge: an event's note gives the reason
+  `not-a-team-login`, not the missing-key hint, and `team roster` prints `[]`.
 - The value is a one-line list, `[login, …]`, compared case-insensitively. Anything else
   (a bare scalar, a non-login) refuses to load: this list decides whose messages are believed,
   so a typo must not quietly widen or shrink it.
 - **Older binaries refuse the key.** Before 6.2.0 the roster parser rejects an unknown
   top-level key, so adding `github_logins:` to a tracked roster breaks every pre-6.2
-  `dridock team` that reads it, the in-container one included. Add the line in the same
-  change that upgrades everyone (for this repo, the 6.2.0 release commit).
+  `dridock team` that reads it, and it fails loudly (rc 1): every prompt says the team bus is
+  OFF because the roster is broken. **There are two parsers.** The container runs its own
+  `dridock` binary, baked into the image (`/usr/local/lib/dridock/dridock`, behind the
+  in-container shim), so a 6.2.0 source tree or host binary doesn't upgrade it. That only
+  happens after `./install.sh` rebuilds the image **and** `dridock down && dridock start`
+  recreates the container. So add the key only once the host binary **and** every container
+  that reads the roster run 6.2.0. For this repo, that's an ordered step of the 6.2.0
+  release: after the gate's restart, not in the release commit.
 
 ### Why sender-first (design rationale)
 

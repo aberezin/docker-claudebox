@@ -384,9 +384,10 @@ describe("GithubWatchSource — team vs external authors (#162)", () => {
     expect(externalNotes(ev.origin).some((n) => n.includes("no github_logins:"))).toBe(true);
   });
 
-  test("an empty github_logins list trusts nobody either", async () => {
+  test("an empty github_logins list trusts nobody either, deliberately: no missing-key nudge", async () => {
     const ev = await one([comment("Bear->Arfy: hi", { login: "aberezin" })], [], []);
-    expect(ev.origin?.trust).toBe("external");
+    expect(ev.origin).toEqual({ trust: "external", login: "aberezin", reason: "not-a-team-login", claimedSender: "Bear" });
+    expect(externalNotes(ev.origin).some((n) => n.includes("no github_logins:"))).toBe(false);
   });
 
   test("a deleted account (user: null) is EXTERNAL with no author", async () => {

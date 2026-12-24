@@ -536,6 +536,24 @@ describe("TeamCommand.watch --once — single-tick catch-up (SessionStart hook u
     expect(stdout.text()).toContain("← EXTERNAL @aberezin:");
   });
 
+  test("github_logins: [] → no startup nudge (an explicit choice, not a missing key) (#162)", async () => {
+    setEnv("DRIDOCK_AGENT_NAME", "Bear");
+    setEnv("XDG_CONFIG_HOME", "/home/alan/.config");
+    const fs = new InMemoryFileSystem();
+    seedProject(fs, ROSTER_NO_LOGINS.replace("github_repo:", "github_logins: []\ngithub_repo:"));
+    const cursor = "2026-07-26T15:00:00.000Z";
+    fs.seed("/home/alan/.config/dridock/watch-cursors/github.state.json",
+      JSON.stringify({ cursor, delivered: [] }));
+    const host = new StubHostCommandRunner();
+    seedGh(host, cursor, [], []);
+    const { ctx, stderr } = makeCtx(fs);
+    await new TeamCommand({
+      git: new StubGitToplevel("/proj"), host, sleep: async () => {},
+    }, async () => "").run(["watch", "--once"], ctx);
+    expect(stderr.text()).toContain("team logins=[]");
+    expect(stderr.text()).not.toContain("has no github_logins");
+  });
+
   test("--repo flag overrides roster.githubRepo", async () => {
     setEnv("DRIDOCK_AGENT_NAME", "Bear");
     setEnv("XDG_CONFIG_HOME", "/home/alan/.config");
