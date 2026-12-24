@@ -90,7 +90,8 @@ persists it to a per-container sidecar that the entrypoint re-reads on each star
   runs as 1000 (#147), so git refused with "detected dubious ownership" in each window where
   the root read another uid. The ownership check guards against another *user* owning a
   repo you enter, and the container is single-user and is the isolation boundary, so
-  trusting every path is safe here.
+  trusting every path is safe here. In git's words, `*` "completely opt[s] out of this
+  security check": it isn't scoped trust.
   - **It's `*`, not `$ws` plus `$ws/*`:** the image's git (2.43, ubuntu 24.04) matches only
     an exact path or a bare `*`. The trailing `/*` form came in a later git. On 2.43 the
     scoped pair still refuses every nested repo.
@@ -98,6 +99,15 @@ persists it to a per-container sidecar that the entrypoint re-reads on each star
     entries are kept. One `dridock: git:` line says when it was added.
   - **What it doesn't do:** it doesn't make the presented owner stable. Anything else that
     reads ownership is unaffected.
+  - **The git version:** the trailing `/*` form arrived in git **2.46**. If the base image
+    reaches it, the scoped form becomes possible, but `*` would still be needed for later
+    clones and `DRIDOCK_MOUNT_*` paths.
+  - **To get the check back** in a project: removing the entry isn't enough if any scope
+    sets `*`. Start the list with an empty `directory =`, then name the safe repos, as
+    git's docs describe.
+  - **Two keys, two idioms:** these are the harness's only `/etc/gitconfig` writes.
+    The credential helper is single-valued (`--replace-all`), and `safe.directory` is
+    multi-valued (check, then `--add`).
 - **Pre-seeds `~/.ssh/known_hosts`** with `github.com`, `gitlab.com`, `bitbucket.org`,
   `codeberg.org` via `ssh-keyscan` on the first container start (versioned stamp
   `~/.ssh/.dridock-known-hosts-seeded-v1`). Best-effort — a network failure at boot

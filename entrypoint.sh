@@ -1204,16 +1204,30 @@ _configure_github_credential
 # so the flip stops mattering to git. It does NOT make the presented owner stable;
 # anything else that reads ownership is untouched.
 #
-# WHY `*` and not "$ws" + "$ws/*": this image's git is 2.43 (ubuntu 24.04), which
-# matches safe.directory only as an exact path or a bare `*`. The trailing `/*`
-# form came in a later git: on 2.43, "$ws" + "$ws/*" admits the workspace and
-# still refuses every nested repo (measured with GIT_TEST_ASSUME_DIFFERENT_OWNER=1).
-# `*` is safe HERE because the check guards against another USER owning a repo you
-# enter, and this container is single-user and is itself the isolation boundary.
-# It also covers nested repos, later clones and DRIDOCK_MOUNT_* paths.
-# Check-then-add, never `--add` alone (it appends a duplicate on every start, and
-# /etc/gitconfig survives `docker start`) and never `--replace-all` (safe.directory
-# is multi-valued; that would drop entries anyone else set).
+# WHAT `*` IS, in git's own words: it "completely opt[s] out of this security
+# check". It is NOT a scoped trust: every path in the container is trusted.
+# That's safe HERE because the check guards against another USER owning a repo you
+# enter, and this container is single-user and is itself the isolation boundary
+# (the same reason --dangerously-skip-permissions is always passed).
+# WHY not "$ws" + "$ws/*": the trailing `/*` form arrived in git 2.46
+# (Documentation/config/safe.txt: absent in v2.45.0, present in v2.46.0). This
+# image's git is 2.43 (ubuntu 24.04), which matches only an exact path or a bare
+# `*`, so the pair admits the workspace and refuses every nested repo (measured
+# with GIT_TEST_ASSUME_DIFFERENT_OWNER=1). Revisit if the base image reaches 2.46,
+# though `*` would still be needed for later clones and DRIDOCK_MOUNT_* paths.
+# Don't replace it with "enumerate the repos under $ws at start": a snapshot,
+# stale at the first new clone.
+# TO UNDO (a project wanting the check back): removing this entry isn't enough if
+# any other scope sets `*`. Per git's docs, start the list with an empty value,
+# then name the safe repos, e.g. in ~/.gitconfig:
+#   [safe]
+#       directory =
+#       directory = /path/to/repo
+# IDIOM vs #158 above: both write /etc/gitconfig as root on every start, but
+# differently, on purpose. credential.<url>.helper is single-valued, so #158 uses
+# --replace-all. safe.directory is multi-valued, so this checks then --adds: never
+# `--add` alone (a duplicate per start; /etc/gitconfig survives `docker start`), and
+# never `--replace-all` (it would drop entries anyone else set). Don't harmonise them.
 # --system: /etc/gitconfig is protected configuration, which safe.directory is
 # honoured from; the claude user reads it (shown live by #158's helper). Root
 # phase, before the mode dispatch, like #158.
