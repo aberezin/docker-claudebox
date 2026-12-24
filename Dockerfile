@@ -231,8 +231,9 @@ ARG CLAUDE_VERSION
 RUN set -e; \
     curl -fsSL --connect-timeout 30 --max-time 60 --retry 3 --retry-delay 5 --retry-max-time 180 \
         -o /tmp/claude-install.sh https://claude.ai/install.sh; \
-    timeout 600 bash /tmp/claude-install.sh "$CLAUDE_VERSION" || { rc=$?; \
-        [ "$rc" -eq 124 ] && echo "claude CLI install timed out after 600s: install.sh's downloads stalled (#157)" >&2; \
+    _t=600; \
+    timeout "$_t" bash /tmp/claude-install.sh "$CLAUDE_VERSION" || { rc=$?; \
+        [ "$rc" -eq 124 ] && echo "claude CLI install didn't finish within ${_t}s: install.sh's downloads stalled, or the link is too slow for them (#157)" >&2; \
         exit "$rc"; }; \
     rm -f /tmp/claude-install.sh; \
     for f in /opt/claude-cli/.local/bin/claude /opt/claude-cli/.claude.json; do \

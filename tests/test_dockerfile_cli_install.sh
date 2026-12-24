@@ -62,9 +62,14 @@ fi
 [[ "$run" == *"--retry-max-time"* || "$run" != *"--retry"* ]] \
     && ok "the installer fetch is bounded in total (--retry-max-time, since curl resets --max-time on each retry)" \
     || bad "the installer fetch retries without --retry-max-time: its worst case is unbounded by --max-time"
-[[ "$run" =~ timeout\ [0-9]+\ bash\ /tmp/claude-install\.sh ]] \
+[[ "$run" =~ timeout\ \"\$_t\"\ bash\ /tmp/claude-install\.sh ]] && [[ "$run" =~ _t=[0-9]+ ]] \
     && ok "the installer run itself is bounded by timeout (its own downloads have no timeout)" \
-    || bad "the installer run isn't wrapped in timeout: a stall inside install.sh waits indefinitely"
+    || bad "the installer run isn't wrapped in 'timeout \"\$_t\"' with _t set: a stall inside install.sh waits indefinitely"
+# The duration is written ONCE: the message reports the same variable the
+# timeout uses, so editing the number can't make the message lie (Arfy).
+[[ "$run" == *'within ${_t}s'* ]] && [[ ! "$run" =~ within\ [0-9]+s ]] \
+    && ok "the timeout message reports \$_t, the value the timeout actually used" \
+    || bad "the timeout message hard-codes a duration instead of reporting \$_t"
 
 echo "  dockerfile cli install: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]
