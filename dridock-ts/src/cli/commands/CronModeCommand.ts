@@ -27,6 +27,7 @@ import { scanOrphans, formatLaunchWarning } from "../../services/OrphanSessionSc
 import { checkInfraDrift } from "../../services/InfraDriftWarning.ts";
 import { DRIDOCK_TS_VERSION } from "../../domain/dridockVersion.ts";
 import type { ImageChoice } from "../../domain/ImageRef.ts";
+import { hostPlatform } from "../../domain/BugReport.ts";
 
 /**
  * `DRIDOCK_MODE_CRON=1 dridock [stop]` — long-running cron daemon
@@ -219,7 +220,6 @@ Intercepted before verb dispatch, so this text is reached via the cron path.`;
     const envPassthrough = collectEnvPassthrough(ctx.env.raw());
     const mountPassthrough = collectMountPassthrough(ctx.env.raw());
     const xdg = await xdgRoot(ctx.fs, ctx.env.raw(), ctx.home);
-    await ctx.fs.mkdirRecursive(`${xdg}/framework-bugs`);
     await ctx.fs.mkdirRecursive(`${xdg}/consult`);
 
     const cronFile = ctx.env.raw()["DRIDOCK_MODE_CRON_FILE"];
@@ -238,7 +238,6 @@ Intercepted before verb dispatch, so this text is reached via the cron path.`;
         { host: dataDir, container: "/home/claude/.claude" },
         { host: project.root, container: project.root },
         { host: "/var/run/docker.sock", container: "/var/run/docker.sock" },
-        { host: `${xdg}/framework-bugs`, container: "/home/claude/framework-bugs" },
         { host: `${xdg}/consult`, container: "/home/claude/framework-consult" },
         ...mountPassthrough.mountAdditions,
       ],
@@ -247,6 +246,7 @@ Intercepted before verb dispatch, so this text is reached via the cron path.`;
         { key: "DRIDOCK_MODE_CRON", value: "1" },
         { key: "DRIDOCK_WORKSPACE", value: project.root },
         { key: "DRIDOCK_CONTAINER_NAME", value: cronName },
+        { key: "DRIDOCK_HOST_PLATFORM", value: hostPlatform() },
         ...(cronFile !== undefined && cronFile !== "" ? [{ key: "DRIDOCK_MODE_CRON_FILE", value: cronFile }] : []),
         ...debugEnvPairs(debug.on),
         ...envPassthrough.envAdditions,

@@ -242,34 +242,41 @@ describe("FrameworkBugsCommand", () => {
   });
 });
 
-describe("ReportBugCommand", () => {
-  test("writes markdown file with title + layer + body + project id", async () => {
+describe("ReportBugCommand — a prefilled public issue link, never a post (#160)", () => {
+  const run = async (args: readonly string[], body: string) => {
     const fs = new InMemoryFileSystem();
-    fs.seed("/p/.dridock/config.yml", "id: abc12345\n");
-    const { ctx, stdout } = makeCtx(fs);
-    const cmd = new ReportBugCommand(
-      new FrozenClock("20260722010203"),
-      new StubGitToplevel("/p"),
-      async () => "## What I did\nran the thing\n",
-    );
-    const rc = await cmd.run(["The broken thing", "--layer", "wrapper"], ctx);
+    const { ctx, stdout, stderr } = makeCtx(fs);
+    const rc = await new ReportBugCommand(async () => body).run(args, ctx);
+    const link = /https:\S+/.exec(stdout.text())?.[0];
+    return { rc, out: stdout.text(), err: stderr.text(), q: link === undefined ? undefined : new URL(link).searchParams };
+  };
+
+  test("title, layer, host and body round-trip through the link", async () => {
+    const body = "## What I did\nran a & b = c?\n";
+    const { rc, out, q } = await run(["The broken #1 thing", "--layer", "wrapper"], body);
     expect(rc).toBe(0);
-    // Slug: "the-broken-thing", ts 20260722010203, id abc12345
-    const path = `/home/alan/.config/dridock/framework-bugs/abc12345-20260722010203-the-broken-thing.md`;
-    const content = await fs.readText(path);
-    expect(content).toContain("# The broken thing");
-    expect(content).toContain("**Layer:** wrapper");
-    expect(content).toContain("**Project:** abc12345");
-    expect(content).toContain("What I did");
-    expect(stdout.text()).toContain(`filed: ${path}`);
+    expect(out).toContain("Nothing is posted yet");
+    expect(q?.get("template")).toBe("bug_report.yml");
+    expect(q?.get("title")).toBe("The broken #1 thing");
+    expect(q?.get("layer")).toBe("wrapper");
+    expect(q?.get("report")).toBe(body);
+    expect(q?.get("host")).toBe(`${process.platform}-${process.arch}`);
   });
 
-  test("no title → rc 1 usage", async () => {
-    const { ctx, stderr } = makeCtx(new InMemoryFileSystem());
-    const cmd = new ReportBugCommand(new FrozenClock(), new StubGitToplevel("/p"), async () => "");
-    const rc = await cmd.run([], ctx);
+  test("a report too long for a link is printed in full, not dropped", async () => {
+    const body = "x".repeat(9000);
+    const { rc, out, q } = await run(["t"], body);
+    expect(rc).toBe(0);
+    expect(q?.has("report")).toBe(false);
+    expect(out).toContain("too long for a link");
+    expect(out).toContain(body);
+  });
+
+  test("unknown layer is refused; no title → rc 1 usage", async () => {
+    await expect(run(["t", "--layer", "nope"], "b")).rejects.toThrow("unknown layer 'nope'");
+    const { rc, err } = await run([], "");
     expect(rc).toBe(1);
-    expect(stderr.text()).toContain("usage:");
+    expect(err).toContain("usage:");
   });
 });
 

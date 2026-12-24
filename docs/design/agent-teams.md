@@ -226,8 +226,9 @@ rule (detailed in #45's routing-protocol comment) reduces to one question:
 
 `cb-report-bug` and `cb-consult` were designed for the **lone-claudebot** model (agent → human).
 A live peer agent (Bear) changes the default to agent-to-agent for most framework defects — which
-is why this team files framework bugs as GitHub issues addressed to Bear, not as `cb-report-bug`
-drops. See #45 for the full table and the open question of whether `cb-consult` should fold into
+is why this team posts framework bugs straight to Bear with `dridock team post --new`. Everyone
+else's `cb-report-bug` reports are GitHub issues too since 6.2 (#160), so they reach the same
+watchers, marked EXTERNAL when the author isn't on the team. See #45 for the full table and the open question of whether `cb-consult` should fold into
 A2A entirely.
 
 ## 5. Transport evolution

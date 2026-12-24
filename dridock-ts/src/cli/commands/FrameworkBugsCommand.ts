@@ -1,9 +1,14 @@
 import type { Command } from "../Command.ts";
 import type { Context } from "../Context.ts";
 import { DridockError } from "../../domain/errors.ts";
+import { BUG_REPO } from "../../domain/BugReport.ts";
 import { stateHome } from "../../domain/paths.ts";
 
 /**
+ * RETIRED as a channel (#160): new reports are GitHub issues, and nothing writes
+ * here since 6.2. Kept through 6.x so reports filed before that can still be
+ * read; removed at 7.0 (docs/roadmap.md).
+ *
  * `dridock framework-bugs [list|clear]` — review + prune cross-project
  * framework bug reports. Ports wrapper.sh's framework-bugs case + related
  * helpers. Reports are markdown files written by cb-report-bug from inside
@@ -13,7 +18,8 @@ export class FrameworkBugsCommand implements Command {
   readonly verb = "framework-bugs" as const;
   readonly usage = `dridock framework-bugs <subverb>
 
-Harness-dev mode: cross-project framework bug reports.
+Harness-dev mode: bug reports filed locally before 6.2. New ones are GitHub issues
+(https://github.com/${BUG_REPO}/issues); this verb goes away in 7.0.
 
   list    show the pending reports (the default with no subverb)
   clear   discard them all
@@ -53,6 +59,8 @@ the only record.`,
   }
 
   private async list(ctx: Context): Promise<number> {
+    ctx.stdout.write(`Bug reports are GitHub issues since 6.2: https://github.com/${BUG_REPO}/issues\n`);
+    ctx.stdout.write(`This lists local reports from before that.\n`);
     const home = await stateHome(ctx.fs, ctx.env.raw(), ctx.home, "framework-bugs");
     if (!(await ctx.fs.isDirectory(home))) {
       ctx.stdout.write(`no framework bug reports (${home} doesn't exist)\n`);

@@ -1,82 +1,87 @@
 # Framework bug reporting
 
+Bugs in dridock itself are **public GitHub issues** on
+[aberezin/docker-claudebox](https://github.com/aberezin/docker-claudebox/issues), as in any
+open-source project (6.2.0, #160). A claudebot drafts the report; a human approves it before
+anything is posted.
+
 ## The problem
 
-A claudebot building a project may discover a bug in the **dridock framework**
-itself — the wrapper, the entrypoint, the image, or the Colima/Docker networking —
-as opposed to a bug in the project it's building. It must not try to patch the
-framework from inside a project (it can't, cleanly, and shouldn't), and a mention in
-its final message is lost the moment the session ends. It needs a **standard,
-persistent channel** that reaches the maintainer.
+A claudebot building a project may find a bug in the **framework**: the wrapper, the
+entrypoint, the image, or the networking. It can't fix that from inside a project, and a
+mention in its final message is lost when the session ends.
 
-Motivating case: during the `examples/todo-app` demo, claudebot booted into an empty
-workspace (the macOS `/tmp` → `/private/tmp` mount bug) and flagged it *in prose*.
-That was only caught because a human was watching. A standard channel makes it a
-durable, first-class signal.
+Friction it can **work around** is easier still to lose. One claudebot hit `EROFS` writing
+screenshots to `cb-browser`'s read-only `/work`, rewrote its test without screenshots, and
+said nothing. So the baked guidance asks for a report **even when a workaround was found**.
 
-A second, subtler failure mode: friction the agent can simply **work around** never
-gets reported at all. In a later session a claudebot hit `EROFS` writing screenshots
-to `cb-browser`'s read-only `/work` mount (the writable `/out` path was undocumented),
-and instead of filing it, *degraded its own test* ("rewrite without screenshots") and
-moved on. So the baked instruction tells claudebot to report a surprising or
-under-documented baked helper **even when it found a workaround** — a silent
-workaround is exactly how DX bugs stay invisible.
+## How it works
 
-## Mechanism
+```mermaid
+flowchart LR
+    A["cb-report-bug #quot;title#quot;"] --> B["local draft"]
+    B --> C["the human reads the draft<br/>and the posting account"]
+    C -->|yes| D["cb-report-bug file<br/>--approve CODE"]
+    C -->|"does it themselves"| E["prefilled browser link"]
+    C -->|no| F["draft stays local"]
+    D --> G["GitHub issue"]
+    E --> G
+```
 
-1. **`cb-report-bug` (baked helper, container side).** Mirrors `cb-browser`:
-   ```
-   cb-report-bug "<title>" --layer wrapper|entrypoint|image|networking|other <<'EOF'
-   ## What I was doing
-   ## Expected vs actual
-   ## Minimal repro
-   ## Hypothesis
-   EOF
-   ```
-   It wraps the body with metadata (layer, project id, timestamp, image variant) and
-   writes one Markdown file per report. claudebot doesn't have to remember a path or
-   format — just run the command.
+1. **Draft.** `cb-report-bug "<title>" --layer … <<'EOF'` writes a Markdown file to
+   `~/.claude/framework-bug-drafts/` (it survives a container recreate) and shows it. It fills
+   in the dridock version, image variant, claude CLI version and host. It posts nothing.
+2. **Strip.** The claudebot removes project names, paths, code and hostnames, from the title
+   too. The command points out the ones it can recognise: the workspace path and name, project
+   id, git email, VM IP. It can't recognise a client's name or a piece of their code.
+3. **Approve.** The human sees the draft, the repository, and the account it would post from.
+   That account owns the project's `GH_TOKEN`, which may not be who they want posting.
+4. **File.** `cb-report-bug file <draft> --approve <code>` posts it. Or the human opens the
+   printed link and submits the prefilled form as themselves, which needs no token. That is
+   the only way in the minimal image, which has no `gh`.
 
-2. **Shared host drop dir (deliberate shared-nothing exception).** The wrapper
-   mounts `~/.config/dridock/framework-bugs/` into **every** container at
-   `/home/claude/framework-bugs` and passes `DRIDOCK_FRAMEWORK_BUGS_DIR` +
-   `DRIDOCK_PROJECT_ID`. Reports from *any* project collect in one place. This is
-   the one intentional break from the per-project shared-nothing model, because
-   framework feedback is inherently cross-project. If the mount is somehow absent,
-   `cb-report-bug` falls back to `./.dridock/FRAMEWORK-BUGS.md` in the workspace.
+The `report-dridock-bug` skill, seeded into every container, walks a claudebot through this.
+On the host, `dridock report-bug "<title>"` prints the same kind of link and never posts.
 
-3. **Host surfacing.** `dridock framework-bugs` lists the reports (title + file);
-   `dridock framework-bugs clear` empties them. Any normal `dridock` run prints
-   `⚠ N framework bug report(s) on file` when the dir is non-empty, so they don't sit
-   unnoticed.
+## What is enforced, and what isn't
 
-4. **In-container surfacing (framework-dev, 2.16.0).** For a framework-dev claudebot —
-   one whose workspace **is** a dridock harness fork (`wrapper.sh` at root containing
-   `DRIDOCK_VERSION=`; override with `DRIDOCK_FRAMEWORK_DEV=1`) — the host wrapper
-   isn't reachable, so the same review flow lives in-container:
-   - `cb-report-bug list` — every report in the drop dir (`✓` = reviewed).
-   - `cb-report-bug show <slug>` — print a report.
-   - `cb-report-bug done <slug>` — drop a `.reviewed` sidecar next to the report.
-   The entrypoint scans the drop dir on every start and injects a startup note listing
-   any reports without a `.reviewed` sidecar (plus any `awaiting-framework` consults),
-   so a framework-dev session catches waiting work without a human telling it.
+| Rule | How |
+|---|---|
+| What's posted is what was shown | The code is a hash of the draft, the account and the repository. Change any of them and it's refused. |
+| Nothing is posted unattended | `file` needs Claude Code's own markers for an attended session (`CLAUDE_CODE_SESSION_ATTENDED=1` and `CLAUDE_CODE_ENTRYPOINT=cli`; `claude -p` sets `0` and `sdk-cli`, measured on 2.1.358). If either is missing it refuses. Cron, the API and Telegram all run `claude -p`. |
+| No credentials | A draft holding a known token format, or the value of a secret in the environment or `.dridock/secrets.env`, gets no code. The finding names the variable, not the value. |
+| Nothing on argv | Title and body reach `gh` as JSON through `--input`. |
+| **A human really said yes** | **Not enforced.** An attended claudebot could run `file` without asking. The guidance and the skill forbid it. |
+| **Everything private is gone** | **Not enforced.** The human's read is the check. |
 
-5. **Always-on guidance.** The baked `CLAUDE.md` notes and the always-appended
-   system hint tell claudebot to use `cb-report-bug` for framework bugs (not project
-   bugs) instead of working around them silently.
-   The baked guidance's **framework-vs-project check** (does the rule name any
-   project-owned code/schema/service? if no, it's framework) is what routes an agent
-   to this channel in the first place — without it, framework friction gets written
-   into project `CLAUDE.md` files and never reaches the drop dir at all.
+If Claude Code renames those markers, filing stops working rather than becoming unattended.
+The browser link still works.
 
-## Not in scope (yet)
+## Receiving reports
 
-- Auto-filing GitHub issues (couples every container to `gh` auth + the repo).
-- De-duplication across reports (the maintainer triages; volume is expected to be
-  low).
+- The maintainer team's `dridock team watch` surfaces every issue. A stranger's arrives marked
+  `EXTERNAL @login`, its text to be read as data
+  ([agent-teams.md](agent-teams.md), #162).
+- The form is `.github/ISSUE_TEMPLATE/bug_report.yml`. Its field ids are the link's query keys,
+  in both `cb-report-bug` and `dridock-ts/src/domain/BugReport.ts`; `tests/test_report_bug.sh`
+  checks that all three agree.
+- `DRIDOCK_BUG_REPO` points `cb-report-bug` at another repository, for a fork.
+
+## The old drop folder
+
+Until 6.2 reports were files in `~/.config/dridock/framework-bugs/`, mounted into every
+container. Nobody watched it, and the reporter never heard back. In 6.2 the mount,
+`DRIDOCK_FRAMEWORK_BUGS_DIR` and the startup note are gone.
+
+- `dridock framework-bugs list` still reads old reports, until 7.0
+  ([roadmap](../roadmap.md)).
+- A pre-6.2 image under a 6.2 host has no mount, so its `cb-report-bug` falls back to
+  `.dridock/FRAMEWORK-BUGS.md` in the workspace. A 6.2 container that finds that file tells its
+  claudebot at startup, so those reports aren't lost.
 
 ## See also
 
 - [convenience-scripts.md](convenience-scripts.md) — `cb-report-bug` and the `cb-*` convention.
+- [framework-consult.md](framework-consult.md) — for "what's the right pattern?" questions.
+- [disk-management.md](disk-management.md) — reporting when Bash is dead with ENOSPC.
 - [browser-testing.md](browser-testing.md) — a common source of reportable tool friction.
-- The top-level [`CLAUDE.md`](../../CLAUDE.md) — when to file vs. work around.

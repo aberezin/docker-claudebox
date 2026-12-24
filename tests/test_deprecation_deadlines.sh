@@ -90,12 +90,13 @@ deadline() {
 #   reaches <due-major>: asserts the pattern is ABSENT whatever $MAJOR is.
 removed() {
     local label="$1" due="$2"; shift 2
+    [[ "$due" == *.* ]] || due="$due.0"   # a minor release may remove things too (6.2)
     local hits
     hits=$(_dd_grep "$@")
     if [ -z "$hits" ]; then
-        ok "$label — removed (committed for ${due}.0.0)"
+        ok "$label — removed (committed for ${due}.0)"
     else
-        bad "$label — marked done for ${due}.0.0 in docs/roadmap.md, but it is PRESENT again:"
+        bad "$label — marked done for ${due}.0 in docs/roadmap.md, but it is PRESENT again:"
         printf '         %s\n' $hits >&2
     fi
 }
@@ -221,6 +222,17 @@ fi
 deadline "legacy bare DEBUG reads (#130)" 7 \
     -e 'env\["DEBUG"\]' -e '"\${DEBUG:-}"' -e 'os.environ.get("DEBUG"' -e 'key: "DEBUG"' \
     "$REPO/entrypoint.sh" "$REPO/cron.py" "$REPO/api_server.py" "$REPO/dridock-ts/src/domain/DebugFlag.ts"
+
+# 6.2.0: the framework-bugs drop folder stopped being a channel (#160). Aimed at
+# the code that mounted, exported, wrote and surfaced it, never at prose, so the
+# row can't pass because only the roadmap mentions it.
+removed "framework-bugs drop dir: mount, env, writer, surfacing (#160)" 6.2 \
+    -e '/home/claude/framework-bugs' -e 'DRIDOCK_FRAMEWORK_BUGS_DIR' \
+    "$REPO/dridock-ts/src/cli/commands/StartCommand.ts" "$REPO/dridock-ts/src/cli/commands/CronModeCommand.ts" \
+    "$REPO/entrypoint.sh" "$REPO/cb-report-bug" "$REPO/cb-harness-watch-consults"
+# 7.0.0: the verb that still reads pre-6.2 reports out of it.
+deadline "dridock framework-bugs verb (#160)" 7 \
+    -e 'class FrameworkBugsCommand' "$REPO/dridock-ts/src/cli/commands"
 
 echo ""
 

@@ -64,6 +64,16 @@ Format roughly follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **Bugs in dridock are reported as GitHub issues, and nothing is posted until you approve it
+  (#160).** `cb-report-bug` used to drop a file into a shared folder nobody watched. Now it
+  writes a local draft, fills in the versions, and shows you the text, the repository and the
+  account it would post from. On your yes, the claudebot files it with a code tied to exactly
+  that text and account; or you submit it yourself from a prefilled browser link, which needs no
+  token. It refuses to post when nobody is attending (cron, API, Telegram, `claude -p`), and
+  refuses a draft that contains a credential. Whether anything else private is left is for you
+  to judge: **the issue is public.** Every container gets a `report-dridock-bug` skill with the
+  steps, the repository gets a bug form, and `dridock report-bug` on the host prints the same
+  kind of link. See `docs/design/framework-bug-reporting.md`.
 - **A test now checks that the CHANGELOG mentions every issue worked on since the last tag
   (#165).** #156 merged with no entry at all, and nothing noticed — Bear caught it reading back
   over his own merge. `tests/test_changelog_complete.sh` reads the commit *subjects* in
@@ -79,6 +89,14 @@ Format roughly follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   tree that shipped without the entry it reports `156`, and at the commit that added the entry it
   reports nothing. A third replays the real 6.1.2 release commit, the state that made the first
   draft go red at every gate (Bear, #165 review) (Arfy).
+
+### Removed
+
+- **The shared framework-bugs folder is no longer mounted into containers (#160)**, and
+  `DRIDOCK_FRAMEWORK_BUGS_DIR` and `cb-report-bug done` are gone. `dridock framework-bugs` still
+  reads reports filed before 6.2, until 7.0. Update the image along with the host: a pre-6.2
+  image under a 6.2 host has no folder to write to, so its `cb-report-bug` saves to
+  `.dridock/FRAMEWORK-BUGS.md` in the project. A 6.2 container mentions that file at startup.
 
 ### Fixed
 

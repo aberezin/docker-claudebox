@@ -61,7 +61,7 @@ and [`CLAUDE.md`](../CLAUDE.md) for the repo conventions.
 | [framework-consult.md](design/framework-consult.md) | Supervised claudebot ↔ framework-Claude threads that turn recurring problems into baked standards. |
 | [backends.md](design/backends.md) | Developing/testing the harness off the Mac — the docker backend + the host-agent proxy, and the security model. |
 | [developing-in-a-claudebox.md](design/developing-in-a-claudebox.md) | Runbook: the dev loop for editing/building/testing the harness *inside* a dridock container (dogfooding). |
-| [framework-bug-reporting.md](design/framework-bug-reporting.md) | `cb-report-bug` — claudebot flags harness bugs to the host. |
+| [framework-bug-reporting.md](design/framework-bug-reporting.md) | `cb-report-bug` — claudebot drafts a dridock bug report; a human approves it as a GitHub issue. |
 
 ## Historical
 

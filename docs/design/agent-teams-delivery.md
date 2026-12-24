@@ -188,7 +188,7 @@ Persistence works on both sides, but the mechanism is asymmetric:
   cursors/pidfile/log) persists across Claude Code restarts and Mac
   reboots as an ordinary file.
 - **Container**: the container's `~/.config` is on the ephemeral
-  container FS (only `~/.claude`, `~/.ssh`, `~/framework-bugs`,
+  container FS (only `~/.claude`, `~/.ssh` and
   `~/framework-consult` are bind-mounted). Fix (#58, v4.2.1):
   `entrypoint.sh` sets `XDG_CONFIG_HOME=/home/claude/.claude/xdg-config`
   at boot — a subdir of the already-bind-mounted `~/.claude/`. Every

@@ -1,0 +1,59 @@
+# The ids below are a contract: `cb-report-bug` and `dridock report-bug` prefill
+# them through the new-issue URL. tests/test_report_bug.sh checks they match.
+name: Bug report
+description: Something in dridock itself (the CLI, the entrypoint, the image, networking) misbehaves.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **This is a public issue.** Remove project names, paths, code, hostnames and any credentials before you submit.
+        From inside a dridock container, `cb-report-bug` fills this in for you.
+  - type: input
+    id: version
+    attributes:
+      label: dridock version
+      description: "`dridock --version` on the host, or `echo $DRIDOCK_VERSION` in a container"
+    validations:
+      required: true
+  - type: input
+    id: variant
+    attributes:
+      label: Image variant
+      description: full or minimal
+  - type: input
+    id: host
+    attributes:
+      label: Host
+      description: OS and architecture, and the docker backend (macOS + colima, or Linux + docker)
+  - type: input
+    id: cli
+    attributes:
+      label: claude CLI version
+      description: "`claude --version`"
+  - type: dropdown
+    id: layer
+    attributes:
+      label: Layer
+      options:
+        - other
+        - wrapper
+        - entrypoint
+        - image
+        - networking
+    validations:
+      required: true
+  - type: textarea
+    id: report
+    attributes:
+      label: Report
+      value: |
+        ## What I was doing
+
+        ## Expected vs actual
+
+        ## Minimal repro
+
+        ## Hypothesis
+    validations:
+      required: true

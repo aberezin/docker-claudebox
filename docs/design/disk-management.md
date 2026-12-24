@@ -135,37 +135,29 @@ on Bash" must **not be a shell command**. `cb-report-bug` and `cb-consult` are B
 scripts and will themselves fail with ENOSPC.
 
 **The escape: your Write tool still works.** It writes a file directly, without spawning
-a shell or a tempdir. Both the framework-bug drop and the consult store are **host
-bind-mounts** present in every container:
+a shell or a tempdir, and `~/.claude` and the consult store are **host bind-mounts**, not on
+the full disk:
 
-- Framework bugs → `/home/claude/framework-bugs/` (env `DRIDOCK_FRAMEWORK_BUGS_DIR`)
+- Bug report drafts → `/home/claude/.claude/framework-bug-drafts/<name>.md`
 - Consults → `/home/claude/framework-consult/` (env `DRIDOCK_CONSULT_DIR`)
 
-So when Bash is failing on ENOSPC, **Write a Markdown file straight into the drop dir** —
-mirror the layout `cb-report-bug` would produce:
-
-```
-/home/claude/framework-bugs/<project-id>-<YYYY-MM-DDTHH-MM-SS>-<slug>.md
-```
-
-with a body like:
+First tell the human to reclaim disk from the Mac (`docker system prune -af` /
+`dridock vm gc`); Bash recovers once `/` has room. A full disk is usually not a dridock bug.
+If this one is, Write a draft now, while the details are fresh:
 
 ```markdown
 # <short title>
-
-- **layer:** image
-- **filed:** <timestamp>
 
 ## What I was doing
 ...
 ## Expected vs actual
 The Bash tool started failing every call with ENOSPC on /tmp/claude-501;
-the VM overlay is full. Filed via the Write tool because cb-report-bug (Bash) also fails.
+the VM overlay is full.
 ```
 
-This reaches the maintainer exactly as `cb-report-bug` output does (same dir, same
-collection path `dridock framework-bugs`). Then tell the human to reclaim disk from the
-Mac (`docker system prune -af` / `dridock vm gc`); Bash recovers once `/` has room.
+Once Bash is back, `cb-report-bug show <name>` fills in the versions and takes it from there:
+the human approves it before it becomes a public issue
+([framework-bug-reporting.md](framework-bug-reporting.md)).
 
 The **bare, guidance-free ENOSPC** message the Bash tool surfaces (a raw Node error with
 no hint about the VM disk) is a **Claude Code upstream** concern, not something dridock

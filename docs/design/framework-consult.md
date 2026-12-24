@@ -28,7 +28,7 @@ sub-agent is a child of framework-Claude — the *app-building claudebot never i
 
 ## Substrate
 
-A shared host dir, sibling to the framework-bugs drop:
+A shared host dir:
 
     $(cb_config_home)/dridock/consult/            # = ~/.config/dridock/consult
       <thread-id>/
@@ -39,7 +39,7 @@ A shared host dir, sibling to the framework-bugs drop:
         proposed.diff        # optional: the drafting sub-agent's proposed harness patch
 
 It is bind-mounted into **every** container at `/home/claude/framework-consult` and the
-path is exposed as `DRIDOCK_CONSULT_DIR` — exactly the framework-bugs pattern. All files;
+path is exposed as `DRIDOCK_CONSULT_DIR`. All files;
 fully auditable (you can just `cat` a thread); no network surface; works offline. This is
 the same file-IPC ethos as the auth/secrets/`-cdp`/`-vmip` sidecars.
 
@@ -166,9 +166,8 @@ sessions), so there are two alerting layers:
   variant (2.16.0):** for a claudebot whose workspace **is** a dridock harness fork (auto-
   detected by `wrapper.sh` containing `DRIDOCK_VERSION=`; override
   `DRIDOCK_FRAMEWORK_DEV=1`), the entrypoint also injects a note listing every
-  `awaiting-framework` consult **across all projects** plus every unreviewed framework-bug
-  report — the same surface the host wrapper gives, mirrored for a session that has no host
-  wrapper. Use `cb-consult list --all` and `cb-report-bug list` from inside. So a session
+  `awaiting-framework` consult **across all projects** — the same surface the host wrapper gives, mirrored for a session that has no host
+  wrapper. Use `cb-consult list --all` from inside. So a session
   *starts* aware.
 - **(B) `watch` — block until change, mid-session.** `dridock consult watch` (host) and
   `cb-consult watch` (container) are **token-free** loops that block until a relevant
@@ -201,7 +200,7 @@ has already leaked into a project's `CLAUDE.md`.
 Otherwise: solve it locally (your app's own work), or — if it's a concrete defect rather
 than a "what's the right pattern" question — file it with `cb-report-bug`. A consult may
 cite a bug report. Consults are the *bidirectional, best-practice-seeking* sibling of the
-one-way `cb-report-bug` drop.
+one-way `cb-report-bug` report.
 
 ## Design choices & non-goals
 

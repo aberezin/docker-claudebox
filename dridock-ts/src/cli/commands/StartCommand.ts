@@ -43,6 +43,7 @@ import { checkInfraDrift } from "../../services/InfraDriftWarning.ts";
 import { maybeCaffeinate, RealKeepAwake, type KeepAwake } from "../../services/Caffeinate.ts";
 import { DRIDOCK_TS_VERSION } from "../../domain/dridockVersion.ts";
 import { makeTargetFor, type ImageChoice } from "../../domain/ImageRef.ts";
+import { hostPlatform } from "../../domain/BugReport.ts";
 
 /**
  * `dridock start` — the main launch verb. Full port; no bash fallback.
@@ -377,11 +378,9 @@ mode (-p) they are validated against an allowlist first.
       }
     }
 
-    // ── Framework-bugs + consult mount paths (host-side) ─────────────
+    // ── Consult mount path (host-side) ───────────────────────────────
     const xdg = await xdgRoot(ctx.fs, ctx.env.raw(), ctx.home);
-    const fwbugsDir = `${xdg}/framework-bugs`;
     const consultDir = `${xdg}/consult`;
-    await ctx.fs.mkdirRecursive(fwbugsDir);
     await ctx.fs.mkdirRecursive(consultDir);
 
     // ── DRIDOCK_GIT_NAME/EMAIL from host git config ──────────────────
@@ -425,7 +424,8 @@ mode (-p) they are validated against an allowlist first.
       { key: "DRIDOCK_GIT_EMAIL", value: gitEmail },
       { key: "DRIDOCK_WORKSPACE", value: project.root },
       { key: "DRIDOCK_PROJECT_ID", value: id },
-      { key: "DRIDOCK_FRAMEWORK_BUGS_DIR", value: "/home/claude/framework-bugs" },
+      // For bug reports (#160): the container can't see what it runs on.
+      { key: "DRIDOCK_HOST_PLATFORM", value: hostPlatform() },
       { key: "DRIDOCK_CONSULT_DIR", value: "/home/claude/framework-consult" },
       ...(cdpUrl !== "" ? [{ key: "DRIDOCK_HOST_CDP_URL", value: cdpUrl }] : []),
       ...(vmIp !== "" ? [{ key: "DRIDOCK_VM_IP", value: vmIp }] : []),
@@ -534,8 +534,7 @@ mode (-p) they are validated against an allowlist first.
         // guard upstream proved them equal, but this line is what depends on it.
         { host: root, container: root },
         { host: "/var/run/docker.sock", container: "/var/run/docker.sock" },
-        // Framework-bugs + consult — always mounted (empty dirs are fine)
-        { host: `${(ctx.env.raw()["XDG_CONFIG_HOME"] ?? `${ctx.home}/.config`)}/dridock/framework-bugs`, container: "/home/claude/framework-bugs" },
+        // Consult — always mounted (an empty dir is fine)
         { host: `${(ctx.env.raw()["XDG_CONFIG_HOME"] ?? `${ctx.home}/.config`)}/dridock/consult`, container: "/home/claude/framework-consult" },
         // Extra mounts from DRIDOCK_MOUNT_* passthrough
         ...extraMounts,

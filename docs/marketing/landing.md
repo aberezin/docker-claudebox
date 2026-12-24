@@ -198,7 +198,7 @@ and baked in:
   Regeneratable caches (`~/.npm`, `~/.cache`) are deliberately excluded onto
   VM-local volumes so they stay fast.
 - **A feedback loop back to the framework.** When the container's tooling
-  gets in Claude's way, `cb-report-bug` files a durable report; when a
+  gets in Claude's way, `cb-report-bug` drafts a GitHub issue for you to approve; when a
   design pattern is missing, `cb-consult` opens a human-mediated
   conversation with the Claude session that maintains the framework, and
   the resolution ships as a new baked standard for every project.

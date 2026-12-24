@@ -33,7 +33,7 @@ dridock — the harness's unified command surface (this is the in-container `dri
 
 CONTAINER-SIDE (runnable here; these delegate to their `cb-*` implementation):
   dridock consult <verb>          open/read/say/list/watch/resolve a framework consult (cb-consult)
-  dridock report-bug "<title>"    file a framework bug report from claudebot (cb-report-bug)
+  dridock report-bug "<title>"    draft a dridock bug report; posted once a human approves (cb-report-bug)
   dridock browser <sub>           browser-test a workload (cb-browser: shot|script|watch|cdp)
   dridock df                      VM disk snapshot (cb-df)
   dridock team <sub>              agent-teams: whoami / roster / post / watch — routes to the
@@ -55,7 +55,7 @@ HOST-SIDE (run these on your Mac; not runnable here — the wrapper needs Colima
   dridock browser-bridge up|down          opt-in CDP bridge to your real Chrome
   dridock host-agent up|down|status       opt-in colima/limactl proxy for framework-dev
   dridock harness <verb>                  framework-dev only (sync [--repair])
-  dridock framework-bugs [list|clear]     review bugs claudebots filed with cb-report-bug
+  dridock framework-bugs [list|clear]     old local bug reports (new ones are GitHub issues)
   dridock consult <verb> (host role)      approve/reject/post — supervised threads (also container-visible)
   dridock doctor | auth | mcp             Claude CLI utilities (doctor in a throwaway container,
                                           auth/mcp in the project's)

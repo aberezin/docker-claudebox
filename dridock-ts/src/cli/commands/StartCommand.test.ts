@@ -244,14 +244,15 @@ describe("StartCommand — full argv-parity (all P4b sidecars + mounts + env)", 
     expect(run.mounts).toContainEqual({ host: "/home/alan/.config/dridock/projects/abc/dot/.claude", container: "/home/claude/.claude" });
     // NOT host global
     expect(run.mounts).not.toContainEqual({ host: "/home/alan/.claude", container: "/home/claude/.claude" });
-    // Framework-bugs + consult mounts
-    expect(run.mounts).toContainEqual({ host: "/home/alan/.config/dridock/framework-bugs", container: "/home/claude/framework-bugs" });
+    // Consult mount; the framework-bugs drop dir is gone (#160)
+    expect(run.mounts.some((m) => m.container.includes("framework-bugs"))).toBe(false);
     expect(run.mounts).toContainEqual({ host: "/home/alan/.config/dridock/consult", container: "/home/claude/framework-consult" });
     // Essential env
     expect(run.env).toContainEqual({ key: "DRIDOCK_WORKSPACE", value: "/p" });
     expect(run.env).toContainEqual({ key: "DRIDOCK_PROJECT_ID", value: "abc" });
     expect(run.env).toContainEqual({ key: "DRIDOCK_CONTAINER_NAME", value: "claude-p-abc" });
-    expect(run.env).toContainEqual({ key: "DRIDOCK_FRAMEWORK_BUGS_DIR", value: "/home/claude/framework-bugs" });
+    expect(run.env.some((e) => e.key === "DRIDOCK_FRAMEWORK_BUGS_DIR")).toBe(false);
+    expect(run.env).toContainEqual({ key: "DRIDOCK_HOST_PLATFORM", value: `${process.platform}-${process.arch}` });
     expect(run.env).toContainEqual({ key: "DRIDOCK_CONSULT_DIR", value: "/home/claude/framework-consult" });
     expect(run.env).toContainEqual({ key: "DRIDOCK_VM_IP", value: "192.168.64.13" });
     // Command is bare (entrypoint prepends `claude`)

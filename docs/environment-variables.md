@@ -115,7 +115,8 @@ its environment. Read them; don't hardcode their values in project source.
 | `DRIDOCK_PROJECT_ID`           | This project's stable id (from `.dridock/config.yml`).                     |
 | `DRIDOCK_CONSULT_DIR`          | Mount path for the shared consult substrate (`cb-consult`). See [design/framework-consult.md](design/framework-consult.md). |
 | `DRIDOCK_HOST_AGENT_URL` / `DRIDOCK_HOST_AGENT_TOKEN` | Injected only while the opt-in host agent is up (`dridock host-agent up`) — the address + per-session token the baked `colima`/`limactl` shims use to proxy to the Mac. See [design/backends.md](design/backends.md). |
-| `DRIDOCK_FRAMEWORK_BUGS_DIR`   | Mount path for the shared framework-bug drop (`cb-report-bug`).            |
+| `DRIDOCK_HOST_PLATFORM`        | The host's OS and architecture, e.g. `darwin-arm64`. `cb-report-bug` puts it in bug reports (6.2.0). |
+| `DRIDOCK_BUG_REPO`             | Repository `cb-report-bug` files issues on; for forks. Default `aberezin/docker-claudebox`. Set in the container (`DRIDOCK_ENV_DRIDOCK_BUG_REPO` from the host). See [design/framework-bug-reporting.md](design/framework-bug-reporting.md). |
 
 ## Container-side `cb-browser` knobs
 

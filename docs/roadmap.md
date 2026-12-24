@@ -19,6 +19,8 @@ not happened. A deadline nobody can miss beats a deadline everybody means to kee
 | **7.0.0** | Adoption of pre-6.0 containers: `legacyContainerName` (the `claude-_<path>` form) and the `claude-_` branch of `AdoptionService`. 6.0 names containers `claude-<name>-<id>` and adopts the old ones on their next stopped start (#123); a project not started once in all of 6.x keeps an orphan container in its VM, which `dridock vm gc` / `destroy` still clears. | `tests/test_deprecation_deadlines.sh` |
 | **7.0.0** | Reading `features:` / `plugins:` from `.dridock/config.yml`. They moved to the tracked `.dridock/project.yml` in 5.10.0 (#97); until 7.0 the old location is unioned in and nudged about. | `tests/test_deprecation_deadlines.sh` |
 | **7.0.0** | Bare `DEBUG` as the debug switch. It became `DRIDOCK_DEBUG` in 6.1 (#130); through 6.x a `DEBUG` set to a boolean word is still honoured with a nudge (host, entrypoint, cron.py, api_server.py), and the host also forwards `DEBUG=true` so a pre-6.1 image still sees it. At 7.0 every legacy read and that extra forward go. | `tests/test_deprecation_deadlines.sh` |
+| **6.2.0** ✅ done | The framework-bugs drop folder as a channel (#160): its mount, `DRIDOCK_FRAMEWORK_BUGS_DIR` and the startup note. Bug reports are GitHub issues. | `tests/test_deprecation_deadlines.sh` |
+| **7.0.0** | The `dridock framework-bugs` verb, kept through 6.x only to read reports filed before 6.2 (#160). | `tests/test_deprecation_deadlines.sh` |
 
 ### Why 7.0 and not 6.0 for the config.yml project keys
 

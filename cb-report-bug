@@ -1,131 +1,241 @@
 #!/usr/bin/env bash
-# summary: file a bug report about the dridock FRAMEWORK (not your project) to the host
-# cb-report-bug — file a report about a suspected bug in the CLAUDEBOX FRAMEWORK
-# (the wrapper / entrypoint / image / networking that runs you), NOT a bug in the
-# project you are building. Reports are written to a shared, host-visible drop dir
-# mounted into every container, so the maintainer collects them across all projects
-# with `dridock framework-bugs` on the Mac.
+# summary: draft a bug report about dridock itself; files it as a GitHub issue once a human approves
+# cb-report-bug — report a suspected bug in the DRIDOCK FRAMEWORK (the wrapper /
+# entrypoint / image / networking that runs you), NOT a bug in the project you are
+# building. Reports are PUBLIC GitHub issues (#160), so this is two steps:
 #
-# The detailed body is read from --body-file or stdin (a heredoc is ideal). Use the
-# template the baked CLAUDE.md describes: what you were doing, expected vs actual,
-# minimal repro, and your hypothesis.
+#   1. cb-report-bug "<title>" --layer … <<'EOF' … EOF     writes a local draft, posts nothing
+#   2. cb-report-bug file <draft> --approve <code>         posts it, once the human said yes
 #
-#   cb-report-bug "workspace empty under /tmp" --layer wrapper <<'EOF'
-#   ## What I was doing
-#   Bootstrapped a project under /tmp and started claudebot.
-#   ## Expected vs actual
-#   Expected the workspace files; got an empty directory.
-#   ## Repro / hypothesis
-#   macOS /tmp -> /private/tmp symlink; the bind-mount path didn't match the VM share.
-#   EOF
+# The code is a hash of the draft AND the account it would be posted from. So it
+# stands for what the human was shown: edit the draft or switch account, and the
+# old code stops working. It doesn't prove a human looked; the baked guidance and
+# the report-dridock-bug skill carry that. What IS enforced here: step 2 refuses in
+# a session no human is attending (cron, API, Telegram, `claude -p`).
+#
+# Drafts live under ~/.claude, which survives a container recreate, and are plain
+# Markdown (`# title`, then the body), so one can be written with the Write tool
+# when Bash is dead (ENOSPC).
 set -euo pipefail
 
-DIR="${DRIDOCK_FRAMEWORK_BUGS_DIR:-/home/claude/framework-bugs}"
-PID="${DRIDOCK_PROJECT_ID:-unknown}"
-LAYER="other"
-TITLE=""
-BODY_FILE=""
+REPO="${DRIDOCK_BUG_REPO:-aberezin/docker-claudebox}"
+DRAFTS="${DRIDOCK_BUG_DRAFTS_DIR:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/framework-bug-drafts}"
+URL_MAX=7000   # GitHub answers 414 a little above 8k
+WORK="$(mktemp -d)"; trap 'rm -rf "$WORK"' EXIT
 
 usage() {
-    cat >&2 <<EOF
+    cat >&2 <<USAGE
 usage:
   cb-report-bug "<title>" [--layer wrapper|entrypoint|image|networking|other] [--body-file F]
-                                file a framework-bug report (body on stdin or --body-file)
-  cb-report-bug list            list every framework-bug in the shared drop dir (marks reviewed)
-  cb-report-bug show <slug>     print a filed report
-  cb-report-bug done <slug>     mark a report reviewed (drops a .reviewed sidecar); framework-dev
-                                startup surfacing then hides it from the "unreviewed" count
-EOF
+                                    write a local draft (body on stdin or --body-file) and show it
+  cb-report-bug show <draft>        show a draft, the account it would post from, and its approval code
+  cb-report-bug file <draft> --approve <code>
+                                    post it as a PUBLIC issue on $REPO (after the human approves)
+  cb-report-bug list                list drafts, filed and not
+Nothing is posted without 'file'.
+USAGE
     exit "${1:-1}"
 }
+die() { echo "cb-report-bug: $1" >&2; exit 1; }
 
-# subcommands (list/show/done) — recognized only when they are the FIRST arg. Everything
-# else keeps the historic `cb-report-bug "title" ... <<EOF ... EOF` filing pattern.
+# ── environment fields ───────────────────────────────────────────────────────
+env_version() { echo "${DRIDOCK_VERSION:-unknown}"; }
+env_variant() { echo "${DRIDOCK_IMAGE_VARIANT:-unknown}"; }
+env_cli()     { local v; v="$(timeout 10 claude --version 2>/dev/null | awk 'NR==1{print $1}')" || v=""; echo "${v:-unknown}"; }  # swallow-ok: reported in the draft as "unknown"
+env_host()    { echo "${DRIDOCK_HOST_PLATFORM:-unknown host}, container kernel $(uname -sr)"; }
+
+env_block() {  # $1 = layer
+    echo "- **dridock:** $(env_version) ($(env_variant) image)"
+    echo "- **claude CLI:** $(env_cli)"
+    echo "- **host:** $(env_host)"
+    echo "- **layer:** $1"
+}
+
+# ── drafts ───────────────────────────────────────────────────────────────────
+# Accepts a path or a bare name; sets DRAFT.
+resolve_draft() {
+    [ -n "${1:-}" ] || usage
+    if   [ -f "$1" ]; then DRAFT="$1"
+    elif [ -f "$DRAFTS/$1" ]; then DRAFT="$DRAFTS/$1"
+    elif [ -f "$DRAFTS/$1.md" ]; then DRAFT="$DRAFTS/$1.md"
+    else die "no such draft: $1 (see 'cb-report-bug list')"; fi
+    [[ "$(head -1 "$DRAFT")" == "# "?* ]] || die "$DRAFT must start with a '# <title>' line"
+    # A draft written by hand (the Write-tool path) has no environment block yet.
+    if ! grep -q '^- \*\*dridock:\*\* ' "$DRAFT"; then
+        { head -1 "$DRAFT"; echo; env_block other; tail -n +2 "$DRAFT"; } > "$WORK/full"
+        cat "$WORK/full" > "$DRAFT"
+    fi
+}
+title_of() { head -1 "$1" | sed 's/^# //'; }
+body_of()  { tail -n +2 "$1" | sed '/./,$!d'; }
+
+# Who `gh` would post as; empty when there is no gh, no token, or no network.
+posting_login() {
+    command -v gh >/dev/null 2>&1 || return 0  # swallow-ok: the caller says it can't post and prints the URL instead
+    timeout 15 gh api user -q .login 2>/dev/null || true  # swallow-ok: same; an empty login is reported by show and refused by file
+}
+code_of() { { printf '%s\n%s\n' "$2" "$REPO"; cat "$1"; } | sha256sum | cut -c1-8; }
+
+# ── what must not become public ──────────────────────────────────────────────
+# Prints the NAME of anything credential-like found in the draft, never the value.
+find_secrets() {
+    local n v names=""
+    grep -qE '(gh[pousr]_|github_pat_|sk-ant-|xox[baprs]-|AKIA)[A-Za-z0-9_-]{12,}|-----BEGIN [A-Z ]*PRIVATE KEY' "$1" && echo "a token or private key by its format"
+    # Env vars that hold secrets: by name, plus every name in the project's secrets file.
+    names="$(compgen -e | grep -E 'TOKEN|SECRET|PASSW|CREDENTIAL|_KEY$|API_?KEY' || true)"  # swallow-ok: grep exits 1 when no name matches
+    if [ -r "${DRIDOCK_WORKSPACE:-/nonexistent}/.dridock/secrets.env" ]; then
+        names="$names $(sed -nE 's/^(export )?([A-Za-z_][A-Za-z0-9_]*)=.*/\2/p' "$DRIDOCK_WORKSPACE/.dridock/secrets.env")"
+    fi
+    for n in $(printf '%s\n' $names | sort -u); do
+        v="${!n:-}"; [ "${#v}" -ge 8 ] || continue
+        # The value goes through a here-string, never argv.
+        [ -n "$(awk 'NR==FNR{s=s (NR>1?"\n":"") $0; next} {d=d $0 "\n"} END{if(index(d,s)) print 1}' <(cat <<<"$v") "$1")" ] && echo "the value of \$$n"
+    done
+    return 0
+}
+# Project details worth a second look. A warning, not a refusal: some are relevant.
+find_private() {
+    local label v
+    while IFS='|' read -r label v; do
+        [ "${#v}" -ge 4 ] || continue
+        grep -nF -- "$v" "$1" | sed "s|^\([0-9]*\):.*|  line \1: $label|" || true  # swallow-ok: grep exits 1 when the detail isn't in the draft
+    done <<PRIV
+your workspace path|${DRIDOCK_WORKSPACE:-}
+your project's directory name|$(basename "${DRIDOCK_WORKSPACE:-}")
+your project id|${DRIDOCK_PROJECT_ID:-}
+your git email|${DRIDOCK_GIT_EMAIL:-}
+your VM's IP|${DRIDOCK_VM_IP:-}
+a home directory path|/Users/
+PRIV
+}
+
+# ── the new-issue URL: needs no token, the human submits it in a browser ─────
+issue_url() {  # $1 = draft
+    local layer q
+    layer="$(sed -n 's/^- \*\*layer:\*\* //p' "$1" | head -1)"
+    title_of "$1" > "$WORK/t"
+    # The form has its own environment fields, so leave that block out of `report`.
+    body_of "$1" | grep -vE '^- \*\*(dridock|claude CLI|host|layer):\*\* ' > "$WORK/r" || true  # swallow-ok: grep exits 1 when nothing is left; the form then shows an empty report
+    q="$(jq -nr --rawfile t "$WORK/t" --rawfile r "$WORK/r" --arg v "$(env_version)" --arg i "$(env_variant)" \
+        --arg h "$(env_host)" --arg c "$(env_cli)" --arg l "${layer:-other}" \
+        '{template:"bug_report.yml",title:($t|rtrimstr("\n")),version:$v,variant:$i,host:$h,cli:$c,layer:$l,report:$r}
+         | to_entries | map("\(.key)=\(.value|@uri)") | join("&")')"
+    if [ "${#q}" -gt "$URL_MAX" ]; then
+        echo "  (the report is too long for a URL: paste it from $1)"
+        q="${q%&report=*}"
+    fi
+    echo "  https://github.com/$REPO/issues/new?$q"
+}
+
+show_draft() {
+    local login secrets private
+    echo "─── draft: $DRAFT ───"
+    cat "$DRAFT"
+    echo "─── end of draft ───"
+    if [ -f "$DRAFT.filed" ]; then echo "Already filed: $(cat "$DRAFT.filed")"; return 0; fi
+    secrets="$(find_secrets "$DRAFT")"
+    if [ -n "$secrets" ]; then
+        echo "⛔ This draft contains credentials, so it can't be filed. Remove:"
+        printf '%s\n' "$secrets" | sed 's/^/  - /'
+        return 1
+    fi
+    private="$(find_private "$DRAFT")"
+    [ -z "$private" ] || { echo "⚠ Project details that would become public (reword them unless the bug needs them):"; printf '%s\n' "$private"; }
+    login="$(posting_login)"
+    if [ -n "$login" ]; then
+        echo "NOT posted. Show the human the whole draft. If they approve, this posts it PUBLICLY on"
+        echo "$REPO as @$login:"
+        echo "  cb-report-bug file $(basename "$DRAFT") --approve $(code_of "$DRAFT" "$login")"
+        echo "Or they can submit it themselves from a browser:"
+    else
+        echo "NOT posted, and it can't be from here (no gh, no working GH_TOKEN, or no network)."
+        echo "The human can review and submit it from a browser:"
+    fi
+    issue_url "$DRAFT"
+}
+
+# Is a human attending? Claude Code marks its own sessions (measured on 2.1.358:
+# interactive = ATTENDED 1 / ENTRYPOINT cli, `claude -p` = 0 / sdk-cli; cron, API
+# and Telegram all run `claude -p`). BOTH must say so: a missing marker means "no".
+# Outside a Claude session, a terminal on stdin is a human at a shell.
+attended() {
+    if [ -n "${CLAUDECODE:-}" ]; then
+        [ "${CLAUDE_CODE_SESSION_ATTENDED:-}" = 1 ] && [ "${CLAUDE_CODE_ENTRYPOINT:-}" = cli ]
+    else
+        [ -t 0 ]
+    fi
+}
+
+file_draft() {  # $1 = approval code
+    local login url
+    [ ! -f "$DRAFT.filed" ] || die "already filed: $(cat "$DRAFT.filed")"
+    attended || die "no human is attending this session, so nothing is posted. The draft is kept: $DRAFT"
+    [ -z "$(find_secrets "$DRAFT")" ] || { show_draft >&2 || true; exit 1; }  # swallow-ok: show_draft returns 1 for exactly this case, and we exit 1
+    login="$(posting_login)"
+    if [ -z "$login" ]; then
+        echo "cb-report-bug: can't post (no gh, no working GH_TOKEN, or no network). Submit it from a browser:" >&2
+        issue_url "$DRAFT" >&2; exit 1
+    fi
+    [ "${1:-}" = "$(code_of "$DRAFT" "$login")" ] || die "that code doesn't match this draft posted as @$login: it was edited, or the account changed, since it was approved. Run 'cb-report-bug show $(basename "$DRAFT")' and ask again."
+    title_of "$DRAFT" > "$WORK/t"; body_of "$DRAFT" > "$WORK/b"
+    jq -n --rawfile t "$WORK/t" --rawfile b "$WORK/b" \
+        '{title:($t|rtrimstr("\n")), body:$b, labels:["bug"]}' > "$WORK/payload.json"
+    # JSON on --input: neither the title nor the body reaches argv.
+    if url="$(timeout 60 gh api -X POST "repos/$REPO/issues" --input "$WORK/payload.json" -q .html_url 2>"$WORK/err")" && [ -n "$url" ]; then
+        echo "$url" > "$DRAFT.filed"
+        echo "cb-report-bug: filed as @$login: $url"
+        return 0
+    fi
+    echo "cb-report-bug: GitHub didn't confirm the issue. gh said:" >&2
+    sed 's/^/  /' "$WORK/err" >&2
+    echo "On a timeout, check https://github.com/$REPO/issues before retrying: it may exist. A 403 or 404 means" >&2
+    echo "this token can't open issues there. The draft is kept. From a browser:" >&2
+    issue_url "$DRAFT" >&2
+    exit 1
+}
+
 case "${1:-}" in
+    -h|--help) usage 0 ;;
     list)
-        shift
-        [ -d "$DIR" ] || { echo "no framework-bug reports yet."; exit 0; }
         found=0
-        for f in "$DIR"/*.md; do
+        for f in "$DRAFTS"/*.md; do
             [ -f "$f" ] || continue
             found=1
-            slug="$(basename "$f" .md)"
-            mark="  "; [ -f "${f}.reviewed" ] && mark="✓ "
-            title="$(sed -n '1s/^# //p' "$f" | head -1)"
-            printf '%s%s\n      %s\n' "$mark" "$slug" "${title:-(no title)}"
+            if [ -f "$f.filed" ]; then s="filed: $(cat "$f.filed")"; else s="not filed"; fi
+            printf '%s  %s\n    %s\n' "$(basename "$f")" "$(title_of "$f")" "$s"
         done
-        [ "$found" = 0 ] && echo "no framework-bug reports yet." || {
-            echo ""; echo "read one:  cb-report-bug show <slug>"
-            echo "mark done: cb-report-bug done <slug>"
-        }
-        exit 0
-        ;;
-    show)
-        slug="${2:-}"; [ -n "$slug" ] || usage
-        f="$DIR/${slug}.md"
-        [ -f "$f" ] || { echo "no such bug: $slug" >&2; exit 1; }
-        echo "=== $slug ==="
-        [ -f "${f}.reviewed" ] && echo "(reviewed on $(cat "${f}.reviewed" 2>/dev/null))"
-        echo ""
-        cat "$f"
-        exit 0
-        ;;
-    done)
-        slug="${2:-}"; [ -n "$slug" ] || usage
-        f="$DIR/${slug}.md"
-        [ -f "$f" ] || { echo "no such bug: $slug" >&2; exit 1; }
-        date +%Y-%m-%dT%H-%M-%S > "${f}.reviewed" 2>/dev/null || echo reviewed > "${f}.reviewed"  # swallow-ok: the fallback still writes the .reviewed marker, without the timestamp
-        echo "cb-report-bug: marked $slug reviewed."
-        exit 0
-        ;;
-    -h|--help) usage 0 ;;
+        if [ "$found" = 0 ]; then echo "no drafts in $DRAFTS"; fi
+        exit 0 ;;
+    show) resolve_draft "${2:-}"; show_draft; exit ;;
+    file)
+        resolve_draft "${2:-}"
+        [ "${3:-}" = --approve ] && [ -n "${4:-}" ] || die "'file' needs the code the human approved: cb-report-bug file $(basename "$DRAFT") --approve <code> (get it from 'show')"
+        file_draft "$4"; exit ;;
+    done) die "'done' is gone: reports are GitHub issues now, so close the issue instead (#160)" ;;
 esac
 
+LAYER="other"; TITLE=""; BODY_FILE=""
 while [ $# -gt 0 ]; do
     case "$1" in
-        --layer)     LAYER="${2:-other}"; shift ;;
+        --layer)     LAYER="${2:-}"; shift ;;
         --body-file) BODY_FILE="${2:-}"; shift ;;
         -h|--help)   usage 0 ;;
-        --)          shift; break ;;
         -*)          echo "cb-report-bug: unknown flag '$1'" >&2; usage ;;
-        *)           if [ -z "$TITLE" ]; then TITLE="$1"; else TITLE="$TITLE $1"; fi ;;
+        *)           TITLE="${TITLE:+$TITLE }$1" ;;
     esac
-    shift
+    shift || usage
 done
 [ -n "$TITLE" ] || usage
+case "$LAYER" in
+    wrapper|entrypoint|image|networking|other) ;;
+    *) die "unknown layer '$LAYER' (wrapper, entrypoint, image, networking or other)" ;;
+esac
+if [ -n "$BODY_FILE" ]; then cat "$BODY_FILE" > "$WORK/body"
+elif [ ! -t 0 ]; then cat > "$WORK/body"
+else : > "$WORK/body"; fi
+grep -q '[^[:space:]]' "$WORK/body" || die "a report needs a body, on stdin or with --body-file"
 
-if [ -n "$BODY_FILE" ]; then
-    BODY="$(cat "$BODY_FILE")"
-elif [ ! -t 0 ]; then
-    BODY="$(cat)"                      # piped / heredoc body
-else
-    BODY="_(no details provided — rerun with a body via stdin or --body-file)_"
-fi
-
-# Prefer the shared host-mounted drop dir; fall back to a per-project file if the
-# mount isn't present (older host wrapper, or the mount failed).
-APPEND=""
-if ! mkdir -p "$DIR" 2>/dev/null || [ ! -w "$DIR" ]; then
-    echo "cb-report-bug: shared report dir unavailable ($DIR); falling back to ./.dridock/FRAMEWORK-BUGS.md" >&2
-    DIR="$(pwd)/.dridock"; mkdir -p "$DIR"
-    OUT="$DIR/FRAMEWORK-BUGS.md"; APPEND=1
-fi
-
-TS="$(date +%Y-%m-%dT%H-%M-%S 2>/dev/null || echo unknown)"  # swallow-ok: a timestamp is only part of the file name; "unknown" is an honest fallback
-SLUG="$(printf '%s' "$TITLE" | tr '[:upper:] ' '[:lower:]-' | tr -cd 'a-z0-9-' | cut -c1-40)"
-[ -n "${OUT:-}" ] || OUT="$DIR/${PID}-${TS}-${SLUG}.md"
-
-{
-    [ -n "$APPEND" ] && echo "---"
-    echo "# ${TITLE}"
-    echo ""
-    echo "- **layer:** ${LAYER}"
-    echo "- **project id:** ${PID}"
-    echo "- **filed:** ${TS}"
-    echo "- **image variant:** ${CLAUDE_IMAGE_VARIANT:-unknown}"
-    echo ""
-    printf '%s\n' "$BODY"
-    echo ""
-} >> "$OUT"
-
-echo "cb-report-bug: filed framework bug report -> $OUT"
+mkdir -p "$DRAFTS"
+DRAFT="$DRAFTS/$(date +%Y-%m-%dT%H-%M-%S)-$$.md"
+{ printf '# %s\n\n' "$(printf '%s' "$TITLE" | tr '\n' ' ')"; env_block "$LAYER"; echo; cat "$WORK/body"; } > "$DRAFT"
+show_draft

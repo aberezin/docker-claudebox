@@ -39,15 +39,14 @@ Inventory of every framework-dev behavior baked in as of 2.21.1, with pointers:
 
 | Behavior | Where it lives | Since |
 |---|---|---|
-| Startup surfacing of cross-project `awaiting-framework` consults + unreviewed framework-bug reports | `entrypoint.sh` (framework-dev block after the CLAUDE.md HEREDOC) | 2.16.0 |
+| Startup surfacing of cross-project `awaiting-framework` consults (bug reports too until 6.2; they're GitHub issues now, #160) | `entrypoint.sh` (framework-dev block after the CLAUDE.md HEREDOC) | 2.16.0 |
 | `cb-consult list --all` (cross-project consult view) | `cb-consult` (opt-in flag on the general helper) | 2.16.0 |
-| `cb-report-bug list / show / done` (management surface for the drop dir) | `cb-report-bug` (subcommands on the general helper) | 2.16.0 |
 | **Skip** the "cb-infra image is behind wrapper" drift warning | `dridock-ts/src/services/InfraDriftWarning.ts` (was `wrapper.sh:cb_check_infra_drift`; missing from 4.0 to 5.14.0, #110) | 2.19.0 |
 | `dridock harness sync` — rebuild cb-infra from the current wrapper checkout | `wrapper.sh:cb_harness_sync` + dispatch under `harness)` | 2.20.0 |
 | `dridock harness sync --repair` — auto-recover from BuildKit snapshotter corruption | `wrapper.sh:cb_harness_sync` (flag) | 2.21.0 |
 | `dridock harness update-cli <version\|latest\|stable>` — raise the baked Claude CLI pin + VERSION + dridockVersion.ts in lockstep, validated by building and reading the version back out of the image | `dridock-ts/src/cli/commands/HarnessCommand.ts` | 5.11.0 (#100) |
 | `cb_is_framework_dev` helper (the fingerprint check + env-var override) | `wrapper.sh` (single source of truth) | 2.20.0 (extracted from 2.19.0's inline check); env override unified in 2.22.0 |
-| **`cb-harness-watch-consults`** — in-container watcher for cross-project `awaiting-framework` consults + new unreviewed framework-bug reports; run as background task | new baked helper (`cb-harness-<name>`, first application of this doc's convention) | 2.22.0 |
+| **`cb-harness-watch-consults`** — in-container watcher for cross-project `awaiting-framework` consults; run as background task | new baked helper (`cb-harness-<name>`, first application of this doc's convention) | 2.22.0 |
 
 Additions after this doc lands (2026-07-17+) should follow the convention below.
 
@@ -86,9 +85,8 @@ Ship them in `/usr/local/bin/` via the Dockerfile like the other `cb-*`. Rationa
 
 ### Existing exceptions (grandfathered)
 
-`cb-consult list --all` and `cb-report-bug list / show / done` are framework-dev-only
-behaviors added as flags/subcommands on general helpers rather than as new files. They
-predate this convention; leave them where they are. Rules of thumb:
+`cb-consult list --all` is a framework-dev-only behavior added as a flag on a general
+helper rather than as a new file. It predates this convention; leave it where it is. Rules of thumb:
 
 - **New verb** on an existing general helper that only makes sense in framework-dev mode
   → still fine to add there (e.g., an upcoming `cb-consult watch --all` for the live
