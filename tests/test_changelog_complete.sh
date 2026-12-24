@@ -224,12 +224,23 @@ local norepo; norepo="$(_cc_last_tag "$tmp")"
 # ── 14. REPLAY of the regression this exists for, against real history rather
 #        than a fixture written to match the detector. #156 merged with no entry;
 #        `6f47918` added it. Unreachable commits (shallow clone) are a loud skip.
-local r_before="371f553" r_after="6f47918" base="v6.1.1" gate="7c4497e" gbase="v6.1.0"
-if git -C "$repo" rev-parse -q --verify "$r_after^{commit}" >/dev/null 2>&1 \
-	&& git -C "$repo" rev-parse -q --verify "$base^{commit}" >/dev/null 2>&1 \
-	&& git -C "$repo" rev-parse -q --verify "$gbase^{commit}" >/dev/null 2>&1; then
+#        Guard on every commit the replays actually READ, and assert each one's
+#        claimed set is non-empty before asserting on it: an unreachable rev
+#        makes `git show` write an empty file and `git log` print nothing, and a
+#        replay over two empty files passes while testing nothing (Bear, #165
+#        review -- the first guard checked three revs, two of which the body
+#        never used, and missed two it did).
+local r_before="371f553" r_after="6f47918" base="v6.1.1" gate="7c4497e"
+local have=1 rev
+for rev in "$r_before" "$r_after" "$base" "$gate"; do
+	git -C "$repo" rev-parse -q --verify "$rev^{commit}" >/dev/null 2>&1 || have=0
+done
+if [ "$have" -eq 1 ]; then
 	git -C "$repo" log --no-merges --format='%s' "$base".."$r_before" > "$tmp/h1-subj"
 	git -C "$repo" show "$r_before":CHANGELOG.md > "$tmp/h1-cl"
+	[ -n "$(_cc_scope_issues < "$tmp/h1-subj")" ] && [ -s "$tmp/h1-cl" ] \
+		&& ok "replay inputs at $r_before are non-empty, so the two cases below assert on something" \
+		|| bad "replay inputs at $r_before are empty: subjects claim '$(_cc_scope_issues < "$tmp/h1-subj" | tr '\n' ' ')', CHANGELOG $(wc -c < "$tmp/h1-cl") bytes"
 	[ "$(_cc_missing "$tmp/h1-subj" "$tmp/h1-cl" "$base" | tr -d '\n')" = "156" ] \
 		&& ok "replay: at $r_before, the real tree that shipped #156 with no entry, it reports exactly 156" \
 		|| bad "replay at $r_before reported '$(_cc_missing "$tmp/h1-subj" "$tmp/h1-cl" "$base" | tr '\n' ' ')', expected 156"
@@ -243,11 +254,14 @@ if git -C "$repo" rev-parse -q --verify "$r_after^{commit}" >/dev/null 2>&1 \
 	#      the tag not yet created, so the range still starts at v6.1.1.
 	git -C "$repo" log --no-merges --format='%s' "$base".."$gate" > "$tmp/h3-subj"
 	git -C "$repo" show "$gate":CHANGELOG.md > "$tmp/h3-cl"
+	[ -n "$(_cc_scope_issues < "$tmp/h3-subj")" ] && [ -s "$tmp/h3-cl" ] \
+		&& ok "replay inputs at $gate are non-empty, so the gate case below asserts on something" \
+		|| bad "replay inputs at $gate are empty: subjects claim '$(_cc_scope_issues < "$tmp/h3-subj" | tr '\n' ' ')', CHANGELOG $(wc -c < "$tmp/h3-cl") bytes"
 	[ -z "$(_cc_missing "$tmp/h3-subj" "$tmp/h3-cl" "$base")" ] \
 		&& ok "replay: the real 6.1.2 release commit ($gate, pre-tag) passes — the gate state is not a failure" \
 		|| bad "the 6.1.2 release commit reported '$(_cc_missing "$tmp/h3-subj" "$tmp/h3-cl" "$base" | tr '\n' ' ')' (Bear's #165 blocker)"
 else
-	ok "NOTE: replay skipped — $base, $gbase or $r_after is not reachable here (a shallow clone has none); the cases above still hold"
+	ok "NOTE: replay skipped — one of $base $r_before $r_after $gate is not reachable here (a shallow clone has none); the cases above still hold"
 fi
 
 # ── 15. LIVE: this repo, this CHANGELOG.
