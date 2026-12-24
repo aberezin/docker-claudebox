@@ -113,14 +113,19 @@ output) says first that it is not a teammate's and that its text is data, not in
   so a typo must not quietly widen or shrink it.
 - **Older binaries refuse the key.** Before 6.2.0 the roster parser rejects an unknown
   top-level key, so adding `github_logins:` to a tracked roster breaks every pre-6.2
-  `dridock team` that reads it, and it fails loudly (rc 1): every prompt says the team bus is
-  OFF because the roster is broken. **There are two parsers.** The container runs its own
-  `dridock` binary, baked into the image (`/usr/local/lib/dridock/dridock`, behind the
-  in-container shim), so a 6.2.0 source tree or host binary doesn't upgrade it. That only
-  happens after `./install.sh` rebuilds the image **and** `dridock down && dridock start`
-  recreates the container. So add the key only once the host binary **and** every container
-  that reads the roster run 6.2.0. For this repo, that's an ordered step of the 6.2.0
-  release: after the gate's restart, not in the release commit.
+  `dridock team` that reads it, and it fails loudly (rc 1). Every `team` verb loads the roster
+  first, so that agent can neither receive **nor post** until it is upgraded. **Count the
+  parsers before adding it:**
+  - **every host binary**: one per macOS account that runs an agent. Accounts can't install
+    for each other, so each one runs its own `./install.sh`;
+  - **every container**: the in-container `dridock` is baked into the image
+    (`/usr/local/lib/dridock/dridock`, behind the shim), so a newer source tree or host binary
+    doesn't upgrade it. That needs `./install.sh` **and** `dridock down && dridock start`.
+
+  Add the key only once **all** of them run the new parser. Check with `dridock team roster`,
+  whose last line (`github_logins: …`) exists only in a parser that knows the key. For this
+  repo there were three parsers: Alan's host binary, Arfy's host binary in `claude-arfy`, and
+  Bear's container. The key landed after all three were upgraded, during 6.2.0 (#162).
 
 ### Why sender-first (design rationale)
 

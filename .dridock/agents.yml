@@ -3,6 +3,9 @@
 # team-watch hook. See docs/design/agent-teams.md.
 team: dridock
 github_repo: aberezin/docker-claudebox
+# Whose GitHub posts are the team's (#162). Bear and Arfy both post as Alan's account;
+# the header tells them apart. Anyone else is shown as EXTERNAL.
+github_logins: [aberezin]
 agents:
   - name: Bear
     role: principal-engineer
