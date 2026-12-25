@@ -28,6 +28,16 @@ Format roughly follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- **`dridock start` no longer replaces a good VM address with an empty one (#172).** When the VM
+  was already running and the Mac couldn't reach it, `start` said nothing and saved an empty
+  `DRIDOCK_VM_IP`, so the claudebot had no address to give you for its apps. It now keeps the
+  address colima reports, or the last saved one, warns you, and starts. `dridock ip`, `dridock net`
+  and a failed cold start also tell "no address yet" from "this terminal can't reach it". On macOS
+  the second is usually the **Local Network** permission (System Settings > Privacy & Security),
+  which third-party terminals such as iTerm2 need; a macOS upgrade can leave it off.
+
 ## [6.2.0] - 2026-12-24
 
 Not breaking for projects. The ones you will notice: a dridock bug is reported as a public GitHub

@@ -1,6 +1,7 @@
 import type { Command } from "../Command.ts";
 import type { Context } from "../Context.ts";
 import type { Verb } from "../../domain/Verbs.ts";
+import { vmUnreachableLines } from "../../domain/VmReach.ts";
 import type { Colima } from "../../infra/Colima.ts";
 import { RealColima } from "../../infra/Colima.ts";
 import type { ContainerRuntime, RunArgs } from "../../infra/ContainerRuntime.ts";
@@ -95,7 +96,7 @@ export abstract class ProjectPassthroughCommand implements Command {
         ctx.stderr.write(`❌ VM start failed: ${vmOutcome.reason}\n`);
         return 1;
       case "no-reachable-ip":
-        ctx.stderr.write(`❌ ${vmOutcome.attemptedProfile} started but no reachable IP after wait — try again in a moment.\n`);
+        ctx.stderr.write(`❌ ${vmUnreachableLines(vmOutcome.attemptedProfile, vmOutcome.address).join("\n")}\n`);
         return 1;
       case "started": case "already-running": break;
     }

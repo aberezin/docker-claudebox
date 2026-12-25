@@ -34,7 +34,7 @@ describe("VmEnsureService.ensure — happy paths", () => {
     docker.seedImage("colima-cb-abc", "dridock:latest", "3.3.7");
     docker.seedImageIdentity("colima-cb-abc", "dridock:latest", { id: "sha256:infra-1", labels: {} });
     const r = await svc.ensure("/repo", "abc");
-    expect(r).toEqual({ kind: "already-running", ip: "192.168.64.13" });
+    expect(r).toEqual({ kind: "already-running", ip: "192.168.64.13", reachable: true });
     // No start invoked — VM was already up
     expect(colima.starts).toEqual([]);
   });
@@ -173,5 +173,7 @@ describe("VmEnsureService.ensure — guards + failure modes", () => {
     colima.nextWaitReachableSuccess = false;
     const r = await svc.ensure("/repo", "abc");
     expect(r.kind).toBe("no-reachable-ip");
+    // Carries what colima reports, so the message can tell the two causes apart (#172).
+    if (r.kind === "no-reachable-ip") expect(r.address).toBe((await colima.get("cb-abc"))?.address ?? "");
   });
 });

@@ -14,11 +14,13 @@ import { cbNum } from "../domain/units.ts";
  * possible — audit rule).
  */
 export type VmEnsureOutcome =
-  | { readonly kind: "already-running"; readonly ip: string }
+  /** `reachable: false` = this host couldn't ping it; `ip` is then what colima
+   *  reports, "" if nothing (#172: this used to be ip "" with no other sign). */
+  | { readonly kind: "already-running"; readonly ip: string; readonly reachable: boolean }
   | { readonly kind: "started"; readonly ip: string; readonly warned?: boolean }
   | { readonly kind: "guard-refused"; readonly reason: "bad-profile" | "denied-by-limit"; readonly detail: string }
   | { readonly kind: "start-failed"; readonly reason: string }
-  | { readonly kind: "no-reachable-ip"; readonly attemptedProfile: string };
+  | { readonly kind: "no-reachable-ip"; readonly attemptedProfile: string; readonly address: string };
 
 /**
  * Ensure the project VM is up + reachable + carries the image. Ports
@@ -67,9 +69,11 @@ export class VmEnsureService {
       // Ensure the image is still current on this VM (drift-detect reseed).
       const seed = await this.deps.ensureImage(projectContext(id));
       if (!seed.ok) return { kind: "start-failed", reason: seed.reason ?? "image ensure failed" };
-      // Ask for the reachable IP; a running VM should have one already.
+      // A running VM should answer, but this can fail with the VM healthy: macOS
+      // can block the terminal app from the local network (#172).
       const ip = await this.deps.colima.waitReachable(profile);
-      return { kind: "already-running", ip: ip ?? "" };
+      if (ip !== undefined) return { kind: "already-running", ip, reachable: true };
+      return { kind: "already-running", ip: await this.reportedAddress(profile), reachable: false };
     }
 
     // 2. VM absent OR stopped. If absent, we must verify the image
@@ -122,8 +126,12 @@ export class VmEnsureService {
 
     // 8. Wait for col0 reachability.
     const ip = await this.deps.colima.waitReachable(profile);
-    if (ip === undefined) return { kind: "no-reachable-ip", attemptedProfile: profile };
+    if (ip === undefined) return { kind: "no-reachable-ip", attemptedProfile: profile, address: await this.reportedAddress(profile) };
     return { kind: "started", ip, warned };
+  }
+
+  private async reportedAddress(profile: string): Promise<string> {
+    return (await this.deps.colima.get(profile))?.address ?? "";
   }
 
   /**

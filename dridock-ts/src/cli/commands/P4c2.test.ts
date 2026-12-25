@@ -98,6 +98,22 @@ describe("IpCommand", () => {
     expect(rc).toBe(1);
     expect(stderr.text()).toContain("no reachable IP yet");
   });
+
+  test("has an address this Mac can't reach → rc 1, says so on stderr, stdout stays empty for scripts (#172)", async () => {
+    const fs = new InMemoryFileSystem();
+    fs.seed("/p/.dridock/config.yml", "id: abc\n");
+    const colima = new InMemoryColima();
+    colima.seedVm({ name: "cb-abc", status: "Running", address: "192.168.64.17" });
+    colima.nextWaitReachableSuccess = false;
+    const { ctx, stdout, stderr } = makeCtx(fs);
+    expect(await new IpCommand(colima, new StubGitToplevel("/p")).run([], ctx)).toBe(1);
+    expect(stdout.text()).toBe("");
+    expect(stderr.text()).toContain("192.168.64.17, but this terminal can't reach it");
+    expect(stderr.text()).not.toContain("try again");
+    const net = makeCtx(fs);
+    await new NetCommand(colima, new StubGitToplevel("/p")).run([], net.ctx);
+    expect(net.stdout.text()).toContain("can't reach it");
+  });
 });
 
 describe("NetCommand", () => {

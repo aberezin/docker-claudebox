@@ -56,6 +56,53 @@ function seedProjectVmRunning(): ReturnType<typeof seedProjectWithInfra> {
   return b;
 }
 
+describe("StartCommand — the Mac can't reach a running VM (#172)", () => {
+  const DOT = "/home/alan/.config/dridock/projects/abc/dot/.claude";
+  const start = async (address: string, saved?: string) => {
+    const { fs, cmd, colima, runtime } = seedProjectVmRunning();
+    colima.seedVm({ name: "cb-abc", status: "Running", address });
+    colima.nextWaitReachableSuccess = false;
+    if (saved !== undefined) fs.seed(`${DOT}/.claude-p-abc-vmip`, `DRIDOCK_VM_IP=${saved}\nDRIDOCK_HOSTNAME=\n`);
+    const { ctx, stderr } = makeCtx(fs);
+    const rc = await cmd.run([], ctx);
+    const ips = await Promise.all(["", "_prog", "_cron"].map(async (r) =>
+      /^DRIDOCK_VM_IP=(.*)$/m.exec((await fs.readTextOrUndefined(`${DOT}/.claude-p-abc${r}-vmip`)) ?? "")?.[1]));
+    return { rc, err: stderr.text(), ips, env: runtime.runs[0]?.env.find((e) => e.key === "DRIDOCK_VM_IP")?.value };
+  };
+
+  test("colima reports the address → it is saved for every role, with a warning, and it still starts", async () => {
+    const { rc, err, ips, env } = await start("192.168.64.17", "192.168.64.13");
+    expect(rc).toBe(0);
+    expect(ips).toEqual(["192.168.64.17", "192.168.64.17", "192.168.64.17"]);
+    expect(env).toBe("192.168.64.17");
+    expect(err).toContain("192.168.64.17, but this terminal can't reach it");
+    expect(err).toContain("Starting anyway");
+  });
+
+  test("colima reports none → the last saved address is kept, and said to be old", async () => {
+    const { ips, env, err } = await start("", "192.168.64.13");
+    expect(ips).toEqual(["192.168.64.13", "192.168.64.13", "192.168.64.13"]);
+    expect(env).toBe("192.168.64.13");
+    expect(err).toContain("Keeping the last known address, 192.168.64.13");
+  });
+
+  test("none reported and none saved → blank, but not silently", async () => {
+    const { rc, ips, env, err } = await start("");
+    expect(rc).toBe(0);
+    expect(ips).toEqual(["", "", ""]);
+    expect(env).toBeUndefined();
+    expect(err).toContain("no reachable IP yet");
+    expect(err).not.toContain("Keeping");
+  });
+
+  test("control: a reachable VM says none of this", async () => {
+    const { fs, cmd } = seedProjectVmRunning();
+    const { ctx, stderr } = makeCtx(fs);
+    await cmd.run([], ctx);
+    expect(stderr.text()).not.toContain("reach");
+  });
+});
+
 describe("StartCommand — guards", () => {
   test("cwd inside .dridock/ is a subdirectory → rc 1 with cd advice (#123)", async () => {
     const fs = new InMemoryFileSystem();

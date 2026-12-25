@@ -44,6 +44,7 @@ import { maybeCaffeinate, RealKeepAwake, type KeepAwake } from "../../services/C
 import { DRIDOCK_TS_VERSION } from "../../domain/dridockVersion.ts";
 import { makeTargetFor, type ImageChoice } from "../../domain/ImageRef.ts";
 import { hostPlatform } from "../../domain/BugReport.ts";
+import { savedVmIp, vmUnreachableLines } from "../../domain/VmReach.ts";
 
 /**
  * `dridock start` — the main launch verb. Full port; no bash fallback.
@@ -156,7 +157,7 @@ mode (-p) they are validated against an allowlist first.
         ctx.stderr.write(`❌ VM start failed: ${vmOutcome.reason}\n`);
         return 1;
       case "no-reachable-ip":
-        ctx.stderr.write(`❌ ${vmOutcome.attemptedProfile} started but no reachable IP after wait — try again in a moment.\n`);
+        ctx.stderr.write(`❌ ${vmUnreachableLines(vmOutcome.attemptedProfile, vmOutcome.address).join("\n")}\n`);
         return 1;
       case "started":
         if (vmOutcome.warned) ctx.stderr.write(`⚠️  running near VM limit — starting anyway.\n`);
@@ -172,7 +173,7 @@ mode (-p) they are validated against an allowlist first.
         // VM confirmation here is noise for the common case.
         break;
     }
-    const vmIp = vmOutcome.kind === "started" || vmOutcome.kind === "already-running" ? vmOutcome.ip : "";
+    let vmIp = vmOutcome.kind === "started" || vmOutcome.kind === "already-running" ? vmOutcome.ip : "";
 
     // #110: warn (never block) when cb-infra's copy of the image this run
     // uses is out of step with this wrapper. After VM ensure, so a cb-infra
@@ -292,7 +293,17 @@ mode (-p) they are validated against an allowlist first.
     await sidecars.writeAllRoles("hostagent",
       `DRIDOCK_HOST_AGENT_URL=${ha.url}\nDRIDOCK_HOST_AGENT_TOKEN=${ha.token}\n`);
 
-    // VM-IP sidecar — self-heal on IP rotation across `docker start`
+    // VM-IP sidecar — self-heal on IP rotation across `docker start`. Never let
+    // a failed check replace a saved address with nothing (#172): with none from
+    // colima, keep the last one and say it may be out of date.
+    if (vmOutcome.kind === "already-running" && !vmOutcome.reachable) {
+      ctx.stderr.write(`⚠ ${vmUnreachableLines(projectProfile(id), vmIp).join("\n")}\n`);
+      if (vmIp === "") {
+        vmIp = savedVmIp(await ctx.fs.readTextOrUndefined(sidecars.pathFor("vmip", "")));
+        if (vmIp !== "") ctx.stderr.write(`   Keeping the last known address, ${vmIp}. It may be out of date.\n`);
+      }
+      ctx.stderr.write("   Starting anyway: the claudebot works, but you may not be able to open its apps from this Mac.\n");
+    }
     const hostname = (await projectCfg.networkHostname(project.configPath)) ?? "";
     await sidecars.writeAllRoles("vmip",
       `DRIDOCK_VM_IP=${vmIp}\nDRIDOCK_HOSTNAME=${hostname}\n`);

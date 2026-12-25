@@ -28,6 +28,7 @@ import { checkInfraDrift } from "../../services/InfraDriftWarning.ts";
 import { DRIDOCK_TS_VERSION } from "../../domain/dridockVersion.ts";
 import type { ImageChoice } from "../../domain/ImageRef.ts";
 import { hostPlatform } from "../../domain/BugReport.ts";
+import { vmUnreachableLines } from "../../domain/VmReach.ts";
 
 /**
  * `DRIDOCK_MODE_CRON=1 dridock [stop]` — long-running cron daemon
@@ -139,7 +140,7 @@ Intercepted before verb dispatch, so this text is reached via the cron path.`;
         ctx.stderr.write(`❌ VM start failed: ${vmOutcome.reason}\n`);
         return 1;
       case "no-reachable-ip":
-        ctx.stderr.write(`❌ ${vmOutcome.attemptedProfile} started but no reachable IP after wait — try again in a moment.\n`);
+        ctx.stderr.write(`❌ ${vmUnreachableLines(vmOutcome.attemptedProfile, vmOutcome.address).join("\n")}\n`);
         return 1;
       case "started": case "already-running": break;
     }

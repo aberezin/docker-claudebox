@@ -1,6 +1,7 @@
 import type { Command } from "../Command.ts";
 import type { Context } from "../Context.ts";
 import { DridockError } from "../../domain/errors.ts";
+import { vmUnreachableLines } from "../../domain/VmReach.ts";
 import type { Colima } from "../../infra/Colima.ts";
 import { RealColima } from "../../infra/Colima.ts";
 import type { GitToplevel } from "../../infra/GitToplevel.ts";
@@ -39,7 +40,8 @@ This project VM's reachable address, for talking to it from the Mac.`;
       ctx.stdout.write(`${ip}\n`);
       return 0;
     }
-    ctx.stderr.write(`VM has no reachable IP yet (try again in a moment).\n`);
+    const address = (await colima.get(profile))?.address ?? "";
+    ctx.stderr.write(`${vmUnreachableLines(profile, address).join("\n")}\n`);
     return 1;
   }
 }
@@ -81,6 +83,11 @@ Networking details for this project VM.`;
     const profile = projectProfile(id);
     const ip = await colima.waitReachable(profile);
     if (ip === undefined || ip === "") {
+      const address = (await colima.get(profile))?.address ?? "";
+      if (address !== "") {
+        ctx.stdout.write(`🌐 ${vmUnreachableLines(profile, address).join("\n")}\n`);
+        return 0;
+      }
       ctx.stdout.write(`🌐 VM ${profile} has no reachable IP yet (is it running? try '${ctx.binName} start').\n`);
       return 0;
     }
