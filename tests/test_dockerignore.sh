@@ -12,6 +12,8 @@
 # repo's .dockerignore, exports the result with `-o type=local`, and checks no
 # .bun-build file came through. Matching rules are docker's, so a pattern read
 # by eye is no substitute. Skips (and says so) when no docker daemon answers.
+#
+# sweep-ok: builds a context against the daemon setup() already provides, starts no container and needs no token (#168)
 
 _DI2_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 

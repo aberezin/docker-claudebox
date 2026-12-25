@@ -34,15 +34,15 @@ echo "--- the sweep's exclusion list is the set that really needs a container (#
 
 local tmp; tmp="$(mktemp -d)"
 
-# The detector is container_test_hits() in tests/common.sh, defined there rather
-# than here because naming the tokens it matches would make THIS file match them,
-# and case 5 below asserts that no swept test file does. Standalone runs need it
-# sourced; under test.sh common.sh is already in scope.
-if ! declare -F container_test_hits >/dev/null 2>&1; then
-    # shellcheck disable=SC1091
-    . "$_SX_DIR/common.sh"
-fi
-_sx_hits() { container_test_hits "$1"; }
+# The detector is sweep_docker_hits() in tests/sweep-detect.sh. It is sourced from
+# there, never from common.sh: common.sh exits without a token (common.sh:33), and
+# a check about which tests need Docker must not need a credential to run. The
+# library also can't live in a tests/test_*.sh file, because naming the tokens it
+# matches would make that file match them, and case 5 asserts that no swept file
+# does (#168, Bear's review).
+# shellcheck source=tests/sweep-detect.sh
+. "$_SX_DIR/sweep-detect.sh"
+_sx_hits() { sweep_docker_hits "$1"; }
 
 # ── 1. The list, read from the doc that the gate is copy-pasted from ──────────
 local blk="$tmp/list.sh"
@@ -79,17 +79,32 @@ done
     && ok "every excluded file really launches a container or needs the token" \
     || bad "excluded but needs no container, so the sweep is smaller than it reports:$wrongly_listed (#168)"
 
-local f swept=0
+local f swept=0 excused=""
 for f in "$REPO"/tests/test_*.sh; do
     b="$(basename "$f")"
     case " $CONTAINER_FILES " in *" $b "*) continue ;; esac
     swept=$((swept + 1))
     n="$(_sx_hits "$f")"
-    [ "$n" -eq 0 ] || wrongly_swept="$wrongly_swept $b"
+    [ "$n" -eq 0 ] && continue
+    # It drives Docker. That is allowed in the sweep only with a stated reason.
+    if [ -n "$(sweep_ok_reason "$f")" ]; then excused="$excused $b"; else wrongly_swept="$wrongly_swept $b"; fi
 done
 [ -z "$wrongly_swept" ] \
-    && ok "no swept file launches a container (the sweep stays docker-free: $swept files)" \
-    || bad "swept but launches a container, so the macOS sweep would try to run it:$wrongly_swept"
+    && ok "every swept file that drives Docker says why ($swept swept,${excused:- none} excused)" \
+    || bad "swept and drives Docker with no '# sweep-ok:' reason:$wrongly_swept"
+
+# The excuse must be a reason, not a bare marker: an empty one is how this
+# becomes a rubber stamp.
+local bad_excuse=""
+for b in $excused; do
+    [ "${#:-0}" -ge 0 ] || :
+    case "$(sweep_ok_reason "$REPO/tests/$b")" in
+        ?????????*) ;;
+        *) bad_excuse="$bad_excuse $b" ;;
+    esac
+done
+[ -z "$bad_excuse" ] && ok "each '# sweep-ok:' carries an actual reason" \
+    || bad "'# sweep-ok:' with no usable reason:$bad_excuse"
 
 # ── 4. The two sets account for every test file, exactly once ─────────────────
 local all; all="$(ls "$REPO"/tests/test_*.sh | wc -l | tr -d ' ')"
@@ -98,25 +113,36 @@ local all; all="$(ls "$REPO"/tests/test_*.sh | wc -l | tr -d ' ')"
     || bad "$swept swept + $listed excluded != $all files: a file is in neither set or in both"
 
 # ── 5. The detector itself, since a blind one is what hid #168 ────────────────
-# Every way the motivating file mentioned docker, and nothing it did.
-{
-    echo '# docker run --rm -it thing'
-    echo '#   docker build -t x .'
-    echo 'echo "the name is fixed at '"'"'docker run'"'"'"   # docker compose up'
-    echo 'printf "%s\n" "see docker build"'
-} > "$tmp/comments_only.sh"
-[ "$(_sx_hits "$tmp/comments_only.sh")" -eq 0 ] \
-    && ok "control: docker in comments and strings only reads as 0 (the #168 blind spot)" \
-    || bad "control: the detector counts prose, so it would pass a misfiled name"
+# Each of these ran Docker and read ZERO under the first, anchored pattern
+# (Bear's table). They are the regression set: if the detector narrows again,
+# one of them goes red rather than a real test quietly leaving the sweep.
+local form
+for form in 'docker run x' 'out="$''(docker ps)"' 'echo a; docker rm x' \
+            'if docker run x; then' '! docker ps' 'timeout 60 docker run x' \
+            'DOCKER_HOST=x docker ps' 'xargs docker rm' 'k=$ANTHROPIC_API_KEY' \
+            'k=$CLAUDE_CODE_OAUTH_TOKEN'; do
+    printf '%s\n' "$form" > "$tmp/form.sh"
+    [ "$(_sx_hits "$tmp/form.sh")" -gt 0 ] \
+        && ok "detects: $form" \
+        || bad "MISSED a real invocation, so a container test could sit in the sweep unseen: $form"
+done
 
-{ echo 'set -u'; echo 'docker ps -a >/dev/null'; } > "$tmp/real.sh"
-[ "$(_sx_hits "$tmp/real.sh")" -gt 0 ] \
-    && ok "control: a real docker invocation reads as >0" \
-    || bad "control: the detector misses a real docker call, so it can't police the list"
+# And prose must not count, which is the blind spot that hid #168: the file that
+# started it mentions docker only in a comment. A detector that counts prose
+# passes that file, and one that counts assertion text flags every test that
+# merely talks about docker — including this one.
+for form in '# docker run --rm -it thing' 'echo "see docker build"' \
+            "echo 'docker ps -a'" 'foo bar   # docker compose up' \
+            'fix="make build-minimal"'; do
+    printf '%s\n' "$form" > "$tmp/form.sh"
+    [ "$(_sx_hits "$tmp/form.sh")" -eq 0 ] \
+        && ok "ignores prose: $form" \
+        || bad "counts prose, so a misfiled name passes and every mention needs an excuse: $form"
+done
 
-# Built by concatenation on purpose: if this file held the literal token, the
-# detector would be right to count THIS file, and the honest fix is not to write
-# it rather than to teach the check an exception for its own fixtures (#155).
+# Built by concatenation on purpose: with the literal token in it, this file
+# would match itself and case 3 would fire on its own fixtures. Not writing it
+# beats teaching the check an exception for its own text (#155).
 printf 'start%scontainer "$IMAGE"\n' _ > "$tmp/helper.sh"
 [ "$(_sx_hits "$tmp/helper.sh")" -gt 0 ] \
     && ok "control: common.sh's container launcher counts too" \

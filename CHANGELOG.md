@@ -28,6 +28,14 @@ Format roughly follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- **The sweep-timing paragraph in `docs/versioning.md` is a standing range, not a tally (#168).**
+  It carried "Eight runs across 6.1.0-6.2.0" with the individual numbers, which goes stale at every
+  gate by construction — it had already been corrected three releases running, then twice more in
+  one day. It now says every measurement falls between 65s and 300s, nearly all of it silent, and
+  points at the release records, where each gate's 2.3 report names its own timing.
+
 ### Fixed
 
 - **`dridock start` no longer replaces a good VM address with an empty one (#172).** When the VM
@@ -48,13 +56,18 @@ Format roughly follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   fewer than it reported, and the file passes, so nothing ever went red.
   `tests/test_shell_tests_registered.sh` (#140) guarantees the scrape sees every file; nothing
   checked the set the sweep then *subtracts*. Now `tests/test_sweep_exclusions.sh` reads the list
-  out of `docs/versioning.md` and checks both directions — a listed name that launches no container
-  is red, and so is a file that launches one without being listed. The detector counts `docker` in
-  command position only, so the comment that hid this is no longer evidence of anything, and a
-  control pins that. Also: the list is now `CONTAINER_FILES`, because `setup()` builds the test VM
-  and image on every run either way — these six are held back for starting containers and calling
-  the live API, not for needing a daemon the others don't; and the doc's "91 functions" is now the
-  measured 103.
+  out of `docs/versioning.md` and checks both directions — a listed name that drives no Docker is
+  red, and so is a swept file that drives Docker without saying why. The detector strips comments
+  and quoted prose and then matches `docker` as a bare word anywhere on the line: anchoring it to
+  command position missed `if docker run`, `! docker ps`, `timeout 60 docker run`,
+  `DOCKER_HOST=x docker ps` and `xargs docker rm`, while counting prose passes the very file that
+  started this, whose only `docker` is a comment. Both halves are pinned by controls. A swept file
+  may drive the daemon if it says why, with a `# sweep-ok:` reason in the file (the `# swallow-ok:`
+  convention from #129): `tests/test_dockerignore.sh` builds a context against the daemon `setup()`
+  already provides, starts no container and needs no token. Also: the list is now
+  `CONTAINER_FILES`, because `setup()` builds the test VM and image on every run either way, so the
+  sweep was never docker-free; and the doc's function tally is gone rather than corrected, since
+  any new test makes it stale.
 
 ## [6.2.0] - 2026-12-24
 

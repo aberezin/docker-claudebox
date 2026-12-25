@@ -140,20 +140,12 @@ except:
 
 # ── helpers ──────────────────────────────────────────────────────────────────
 
-# Does this test file launch a container or need the live API? Counts `docker` in
-# COMMAND position, the container launcher below, and the OAuth token, with
-# comments dropped first — prose that merely mentions docker doesn't count, which
-# is the distinction #168 turned on.
-#
-# It lives HERE, not in its only caller, for a reason worth keeping: the pattern
-# has to name the very tokens it looks for, so in a tests/test_*.sh file it would
-# match itself, and the caller asserts that no swept test file matches. The honest
-# place is outside the population being checked, and helpers belong in common.sh
-# anyway. Teaching the check to skip its own definition is the #155 trap.
-container_test_hits() {
-    grep -vE '^[[:space:]]*#' "$1" 2>/dev/null \
-        | grep -cE '(^|[;&|(]|\$\()[[:space:]]*docker[[:space:]]|start_container|OAUTH'
-}
+# The sweep's Docker/API detector lives in its own file so a check about which
+# tests need Docker doesn't itself need a credential: sourcing common.sh exits
+# without a token (line 33), and tests/test_sweep_exclusions.sh sources only the
+# library (#168, Bear's review).
+# shellcheck source=tests/sweep-detect.sh
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/sweep-detect.sh"
 
 json_get() {
     python3 -c "import sys,json; print(json.load(sys.stdin)$1)"

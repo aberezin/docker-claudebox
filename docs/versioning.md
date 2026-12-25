@@ -116,12 +116,15 @@ below runs against the exact commit that will be tagged, with the new version in
    builds the minimal `:test` image before the first test runs; on the `docker` backend
    (in-container) it only builds the image — confirmed from that side by its own setup line,
    `docker backend: building the test image on the ambient daemon (no test VM)...` — which is why
-   this step is cheap for Bear and not for Arfy. Eight runs across 6.1.0-6.2.0, sorted:
-   **65s, 71s, 73s, 75s, 96s, 139s, 299s, 299s**. **The cause is not established**: the two
+   this step is cheap for Bear and not for Arfy. **Every measurement so far falls between 65s and
+   300s, nearly all of it silent. It has not hung.** **The cause is not established**: the two
    slowest were 299s to the second, which looks like a fixed timeout rather than a variable cost.
-   Expect anywhere in 65-299s, nearly all of it silent. **It has not hung.** All eight are from
-   **one** Mac and two macOS accounts, so this describes that host,
-   not the sweep: another machine could be tighter or worse.
+   The individual timings live in the **release records** — each gate's 2.3 report names its own —
+   so this paragraph carries the range and not a tally. That is deliberate: a count here goes
+   stale at every gate by construction, and three releases running corrected a shape read off too
+   few points. The numbers also come from **one** Mac and two macOS accounts, now across two macOS
+   versions, so they describe that host rather than the sweep: another machine could be tighter or
+   worse.
 
    **To find out which step it is**, on the next slow run: `setup()` prints two lines before the
    first test (`tests/common.sh:221,227`) — `creating throwaway test VM (cb-cbxtest)...` then
@@ -135,8 +138,9 @@ below runs against the exact commit that will be tagged, with the new version in
    profile, is where to look. (#148 replaced "takes seconds" with a range; #154 removed the
    "slowest was the first run of the day" explanation, which the fifth run contradicted at exactly
    the same 299s; #164 dropped "bimodal", which the seventh run contradicted with a 139s between
-   the two groups — each of these described a pattern drawn from too few points, so the text now
-   gives the spread and leaves the shape alone.)
+   the two groups — each of these described a pattern drawn from too few points. #168 then dropped
+   the tally itself: it had already gone stale twice more, at the 6.2.0 gate and again on the first
+   run after a macOS upgrade, so the text now gives a range and points at the release records.)
 
    ```sh
    # >>> sweep_exclusions (#168) -- tests/test_sweep_exclusions.sh reads this list
@@ -158,16 +162,21 @@ below runs against the exact commit that will be tagged, with the new version in
    `tests/test_shell_tests_registered.sh` (#140) guarantees the `ALL_TESTS` scrape sees every
    file, so this enumerates the same population the runner does, and
    `tests/test_sweep_exclusions.sh` (#168) guarantees the list above is the set that really
-   launches a container — a name on it that doesn't is red, and so is a file that does without
-   being on it. Report the **file** count with the function count: "26 suites" in the 6.0.0
-   record meant files, while 103 functions are registered in all, most of them in the six
-   excluded ones.
+   needs one — a listed name that drives no Docker is red, and so is a swept file that drives
+   Docker without saying why. Report the **file** count with the function count, both measured
+   on the day ("26 suites" in the 6.0.0 record meant files); don't carry a written-down total,
+   which goes stale at the next test anyone adds.
 
-   **The list is not about whether Docker exists.** `setup()` creates the test VM and builds the
-   `:test` image on *every* run, this sweep included, on both backends — that cost is paid either
-   way. These six are held back because they start containers and call the live API, which is
-   time and money per test. The name `DOCKER_FILES` invited the mistake #168 fixed: a file was on
-   the list for being called `test_entrypoint_sidecar_warning.sh`, not for needing anything.
+   **The list is not about whether Docker exists, and the sweep is not docker-free.** `setup()`
+   creates the test VM and builds the `:test` image on *every* run, this sweep included, on both
+   backends — that cost is paid either way. These six are held back because they **start
+   containers and call the live API**, which is time and money per test. A swept file may still
+   drive the daemon if it says why: `tests/test_dockerignore.sh` carries a `# sweep-ok:` line
+   (the `# swallow-ok:` convention from #129), because a `docker build` against the daemon
+   `setup()` already provides is a different, bounded cost. The old name `DOCKER_FILES` invited
+   the mistake #168 fixed — a file was on the list for being called
+   `test_entrypoint_sidecar_warning.sh`, not for needing anything.
+
 4. **Hands-on checks**, listed on the release issue: the behaviours no test can show,
    usually "a second live process survives" (6.0.0: #126's refusal with the first
    session still alive, #138's cron refresh). Before any check that retags
