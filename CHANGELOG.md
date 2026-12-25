@@ -38,6 +38,24 @@ Format roughly follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **`./install.sh` said "setup complete" when six of its steps hadn't completed (#169).** Everything
+  after the image build announced success whether or not it happened, and the final line printed
+  regardless. `host-agent.py` echoed "Installed" even when neither branch of its `if`/`elif` ran, so
+  a read-only install dir with no sudo installed nothing and reported success. The `/dridock` skill
+  copy sent both its errors to `/dev/null` with **no else at all**, so a failure printed nothing.
+  The shell helpers were installed unchecked and the `source` line appended to `~/.zshrc`
+  regardless — a failed install there left every new shell erroring on a file that was never
+  written. The `codesign` re-sign, the stale-`dridock-ts` removal and `completion bash` warned but
+  let the success line print anyway; on macOS the first two mean the binary dies with `Killed: 9`
+  (#41) or that an old binary is still on `PATH` (#40), and the third is the first execution of the
+  binary just installed, so it is the canary for one that can't run at all. Each step now reports
+  its own failure through `install_problem`, at the moment it happens and again in the verdict, and
+  `install_finish` returns 1 if any fired — so the `✅ setup complete` line is unreachable unless it
+  is true. The shell rc is deliberately left untouched when the helper file wasn't installed.
+  This matters beyond the script: that line is the release gate's pass condition
+  ([docs/versioning.md](docs/versioning.md#the-install-gate--alan-runs-installsh-from-his-mac-shell)),
+  so the gate could read green on a partial install.
+
 - **`dridock start` no longer replaces a good VM address with an empty one (#172).** When the VM
   was already running and the Mac couldn't reach it, `start` said nothing and saved an empty
   `DRIDOCK_VM_IP`, so the claudebot had no address to give you for its apps. It now keeps the

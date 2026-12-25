@@ -487,15 +487,45 @@ install_prune() {
 	return 0
 }
 
+# Steps after the build that did NOT do what the script told the user they did.
+# One per line, "what|how to fix it". Read only by install_finish (#169).
+INSTALL_PROBLEMS=""
+
+# install_problem <what-did-not-happen> [how-to-fix]: say so NOW, on stderr, and
+# record it so the final verdict can't contradict it (#169). Every post-build
+# step that can fail routes here instead of printing its success line anyway.
+install_problem() {
+	echo "⚠️  $1" >&2
+	if [ -n "${2:-}" ]; then echo "   $2" >&2; fi
+	INSTALL_PROBLEMS="${INSTALL_PROBLEMS}$1|${2:-}
+"
+}
+
 # install_finish <secondary-failed-tag>: the end-of-install verdict. rc 1 if a
-# build failed, so a scripted install can't mistake a partial one for done.
+# build failed OR any post-build step reported a problem, so a scripted install
+# can't mistake a partial one for done, and so the caller never reaches the
+# "setup complete" line on an install that isn't (#169).
 install_finish() {
+	local rc=0
 	if [ -n "$1" ]; then
 		echo "⚠️  dridock is installed, but $1 did not build, so this install is INCOMPLETE." >&2
 		echo "   Retry it with: $(install_make_target "$1")" >&2
-		return 1
+		rc=1
 	fi
-	return 0
+	if [ -n "${INSTALL_PROBLEMS:-}" ]; then
+		echo "❌ this install is INCOMPLETE — these steps did not do what they said:" >&2
+		while IFS='|' read -r _what _fix; do
+			if [ -n "$_what" ]; then
+				echo "   • $_what" >&2
+				if [ -n "$_fix" ]; then echo "     $_fix" >&2; fi
+			fi
+		done <<-PROBLEMS
+			${INSTALL_PROBLEMS}
+		PROBLEMS
+		echo "   The '$BIN_NAME' binary itself is installed; the items above are not." >&2
+		rc=1
+	fi
+	return $rc
 }
 # <<< install_build_variants
 
@@ -541,8 +571,11 @@ if [ "$(uname -s)" = "Darwin" ] && command -v codesign >/dev/null 2>&1; then
 		sudo codesign --force --sign - "$BIN_PATH" || _cs_rc=$?
 	fi
 	if [ "$_cs_rc" -ne 0 ]; then
-		echo "⚠️  codesign re-sign failed (rc=$_cs_rc). If $BIN_NAME now dies with 'Killed: 9', run:" >&2
-		echo "    codesign --force --sign - $BIN_PATH" >&2
+		# #169: this warned and the install still ended in "setup complete". On an
+		# upgrade an unsigned binary is SIGKILLed on every run (#41) — the install
+		# has not succeeded in any sense the user cares about.
+		install_problem "codesign re-sign failed (rc=$_cs_rc), so $BIN_NAME may die with 'Killed: 9' on every run (#41)" \
+			"Re-sign it with:  codesign --force --sign - $BIN_PATH"
 	fi
 	unset _cs_rc
 fi
@@ -562,7 +595,8 @@ if [ -e "$_STALE_TS" ] && [ "$_STALE_TS" != "$BIN_PATH" ]; then
 	if [ ! -e "$_STALE_TS" ]; then
 		echo "🧹 Removed stale side-by-side $_STALE_TS (4.0.0 collapses to just '$BIN_NAME')."
 	else
-		echo "   ⚠ Could not remove stale $_STALE_TS — remove it manually so scripts don't run the old binary." >&2
+		install_problem "could not remove the stale $_STALE_TS, so an old binary is still on your PATH (#40)" \
+			"Remove it yourself:  rm -f $_STALE_TS"
 	fi
 fi
 unset _STALE_TS
@@ -571,9 +605,23 @@ unset _STALE_TS
 # process.execPath — see #44). The opt-in Mac agent for `dridock host-agent up`
 # (Approach 2). Best-effort; skip if absent.
 if [ -f "$SCRIPT_DIR/host-agent.py" ]; then
-	if [ -w "$INSTALL_DIR" ]; then install -m 755 "$SCRIPT_DIR/host-agent.py" "$INSTALL_DIR/host-agent.py"
-	elif command -v sudo >/dev/null 2>&1; then sudo install -m 755 "$SCRIPT_DIR/host-agent.py" "$INSTALL_DIR/host-agent.py"; fi
-	echo "📝 Installed host-agent.py to $INSTALL_DIR (for '$BIN_NAME host-agent')"
+	# The echo used to be unconditional, and there was no else: a read-only
+	# INSTALL_DIR with no sudo installed nothing and still reported success (#169).
+	_ha_rc=0
+	if [ -w "$INSTALL_DIR" ]; then
+		install -m 755 "$SCRIPT_DIR/host-agent.py" "$INSTALL_DIR/host-agent.py" || _ha_rc=$?
+	elif command -v sudo >/dev/null 2>&1; then
+		sudo install -m 755 "$SCRIPT_DIR/host-agent.py" "$INSTALL_DIR/host-agent.py" || _ha_rc=$?
+	else
+		_ha_rc=126
+	fi
+	if [ "$_ha_rc" -eq 0 ]; then
+		echo "📝 Installed host-agent.py to $INSTALL_DIR (for '$BIN_NAME host-agent')"
+	else
+		install_problem "host-agent.py was NOT installed to $INSTALL_DIR (rc=$_ha_rc)" \
+			"'$BIN_NAME host-agent up' needs it. Make that directory writable, or set DRIDOCK_INSTALL_DIR to one that is, and re-run."
+	fi
+	unset _ha_rc
 fi
 
 
@@ -582,8 +630,14 @@ fi
 #
 if [ -z "${DRIDOCK_SKIP_SKILL:-}" ] && [ -d "$SCRIPT_DIR/skills" ]; then
 	SKILLS_DIR="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills"
-	if mkdir -p "$SKILLS_DIR" 2>/dev/null && cp -R "$SCRIPT_DIR/skills/." "$SKILLS_DIR/" 2>/dev/null; then
+	# Both errors used to go to /dev/null with no else, so a failure here printed
+	# NOTHING and the install still ended in "setup complete" (#169). The real
+	# error is left on stderr now: it names the path and the reason.
+	if mkdir -p "$SKILLS_DIR" && cp -R "$SCRIPT_DIR/skills/." "$SKILLS_DIR/"; then
 		echo "📝 Installed Claude Code skill(s) to $SKILLS_DIR (use /dridock in a project)"
+	else
+		install_problem "the /dridock Claude Code skill was NOT installed to $SKILLS_DIR" \
+			"/dridock won't work in your projects. Fix that directory, or re-run with DRIDOCK_SKIP_SKILL=1 to skip it deliberately."
 	fi
 fi
 
@@ -597,9 +651,20 @@ if [ -z "${DRIDOCK_SKIP_SHELL_HELPERS:-}" ] && [ -f "$SCRIPT_DIR/claudebox-shell
 	# and print a one-liner recommending cleanup.
 	_LEGACY_SHARE="$HOME/.local/share/claudebox"
 	SHARE_DIR="${DRIDOCK_SHARE_DIR:-$HOME/.local/share/dridock}"
-	mkdir -p "$SHARE_DIR"
-	install -m 644 "$SCRIPT_DIR/claudebox-shell.sh" "$SHARE_DIR/claudebox-shell.sh"
-	if [ "$SHARE_DIR" != "$_LEGACY_SHARE" ] && [ -e "$_LEGACY_SHARE/claudebox-shell.sh" ]; then
+	# Both were unchecked, and the rc-append below ran anyway: a failed install
+	# here left `source <a file that does not exist>` in the user's ~/.zshrc, so
+	# EVERY new shell printed an error (#169). Nothing touches the rc now unless
+	# the file it would source is actually there.
+	_sh_rc=0
+	mkdir -p "$SHARE_DIR" || _sh_rc=$?
+	if [ "$_sh_rc" -eq 0 ]; then
+		install -m 644 "$SCRIPT_DIR/claudebox-shell.sh" "$SHARE_DIR/claudebox-shell.sh" || _sh_rc=$?
+	fi
+	if [ "$_sh_rc" -ne 0 ]; then
+		install_problem "the shell helpers were NOT installed to $SHARE_DIR (rc=$_sh_rc)" \
+			"Your shell rc was deliberately left untouched: sourcing a file that isn't there would error in every new shell. cbx-ps, cbx-sh, cbx-logs, cbx-vm and cbx-claude are unavailable."
+	fi
+	if [ "$_sh_rc" -eq 0 ] && [ "$SHARE_DIR" != "$_LEGACY_SHARE" ] && [ -e "$_LEGACY_SHARE/claudebox-shell.sh" ]; then
 		echo "🧹 note: legacy $_LEGACY_SHARE/claudebox-shell.sh still present. Safe to remove"
 		echo "   after confirming your ~/.zshrc / ~/.bashrc \`source\` line points at $SHARE_DIR."
 	fi
@@ -608,20 +673,35 @@ if [ -z "${DRIDOCK_SKIP_SHELL_HELPERS:-}" ] && [ -f "$SCRIPT_DIR/claudebox-shell
 		zsh) RC="$HOME/.zshrc" ;;
 		*)   RC="$HOME/.bashrc" ;;
 	esac
-	if [ -f "$RC" ] && grep -qF "$MARKER" "$RC"; then
+	if [ "$_sh_rc" -ne 0 ]; then
+		: # already reported; never write a source line for a file we didn't install
+	elif [ -f "$RC" ] && grep -qF "$MARKER" "$RC"; then
 		echo "🐚 Shell helpers already sourced from $RC (updated $SHARE_DIR/claudebox-shell.sh)"
 	else
-		{ echo ""; echo "$MARKER"; echo "source \"$SHARE_DIR/claudebox-shell.sh\""; } >> "$RC"
-		echo "🐚 Installed shell helpers -> $SHARE_DIR/claudebox-shell.sh (sourced from $RC)"
-		echo "   new commands: cbx-ps, cbx-sh, cbx-logs, cbx-vm, cbx-claude"
-		echo "   run 'source $RC' or open a new shell to use them."
+		_rc_rc=0
+		{ echo ""; echo "$MARKER"; echo "source \"$SHARE_DIR/claudebox-shell.sh\""; } >> "$RC" || _rc_rc=$?
+		if [ "$_rc_rc" -eq 0 ]; then
+			echo "🐚 Installed shell helpers -> $SHARE_DIR/claudebox-shell.sh (sourced from $RC)"
+			echo "   new commands: cbx-ps, cbx-sh, cbx-logs, cbx-vm, cbx-claude"
+			echo "   run 'source $RC' or open a new shell to use them."
+		else
+			install_problem "the shell helpers are installed, but $RC could not be updated (rc=$_rc_rc)" \
+				"Add this line to it yourself:  source \"$SHARE_DIR/claudebox-shell.sh\""
+		fi
+		unset _rc_rc
 	fi
+	unset _sh_rc
 fi
 
 # Bash completion (#13, 2.24.0). Drop the completion script into the XDG-standard
 # path where bash-completion picks it up automatically. Non-fatal.
 COMPLETION_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/bash-completion/completions"
-if mkdir -p "$COMPLETION_DIR" 2>/dev/null; then
+# #169: a failure anywhere below used to print a soft note on stdout (or nothing,
+# when the mkdir failed) and the install still ended in "setup complete". Running
+# `$BIN_PATH completion bash` is also the first time the freshly installed binary
+# is EXECUTED, so a failure here is the canary for a binary that cannot run at all.
+_comp_rc=0
+if mkdir -p "$COMPLETION_DIR"; then
 	if "$BIN_PATH" completion bash > "$COMPLETION_DIR/$BIN_NAME" 2>/dev/null; then
 		echo "🐚 Installed bash completion -> $COMPLETION_DIR/$BIN_NAME"
 		if [ -z "${BASH_COMPLETION_VERSINFO:-}" ] && ! [ -r /usr/local/etc/profile.d/bash_completion.sh ] && ! [ -r /opt/homebrew/etc/profile.d/bash_completion.sh ] && ! [ -r /opt/local/etc/bash_completion ]; then
@@ -629,9 +709,15 @@ if mkdir -p "$COMPLETION_DIR" 2>/dev/null; then
 			echo "      or source the file yourself:  source $COMPLETION_DIR/$BIN_NAME"
 		fi
 	else
-		echo "   ⚠ '$BIN_NAME completion bash' failed; skipping shell completion."
+		_comp_rc=$?
+		install_problem "'$BIN_NAME completion bash' failed (rc=$_comp_rc) — this is the first run of the binary just installed, so it may not be executable at all" \
+			"Check it with:  $BIN_PATH --version    (on macOS a 'Killed: 9' means the signature, see above)"
 	fi
+else
+	install_problem "could not create $COMPLETION_DIR, so bash completion was NOT installed" \
+		"Tab-completion for '$BIN_NAME' is unavailable; nothing else is affected."
 fi
+unset _comp_rc
 
 install_finish "$INSTALL_SECONDARY_FAILED" || exit 1
 echo "✅ dridock (Claude Code) setup complete! You can now use '$BIN_NAME' command from any directory."

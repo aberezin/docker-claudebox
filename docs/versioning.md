@@ -439,7 +439,13 @@ How it runs — the preferred order:
    `git fetch && git checkout <branch> && ./install.sh`.
 2. Alan pastes the output. The owner checks that it ended in `✅ setup complete` and
    quotes that line, the checkout path, and what it built (since #111 an install builds
-   both variants), in the merge note.
+   both variants), in the merge note. Since #169 that line means what it says: every
+   post-build step that can fail reports through `install_problem`, and `install_finish`
+   returns 1 if any fired, so the line is unreachable on a partial install. Before #169 it
+   printed whether or not `host-agent.py`, the `/dridock` skill, the shell helpers, the
+   codesign re-sign or `completion bash` had worked — **a gate reading green over a step
+   that silently did nothing**. If you see `❌ this install is INCOMPLETE`, the items under
+   it are the ones that didn't land; the binary itself is installed.
 3. The owner fast-forwards master. Because the merge is a fast-forward, the binary
    Alan just installed is exactly what master becomes. If the branch is abandoned
    instead, `git checkout master && ./install.sh` puts master's binary back.
