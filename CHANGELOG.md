@@ -52,6 +52,12 @@ Format roughly follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   its own failure through `install_problem`, at the moment it happens and again in the verdict, and
   `install_finish` returns 1 if any fired — so the `✅ setup complete` line is unreachable unless it
   is true. The shell rc is deliberately left untouched when the helper file wasn't installed.
+  **The binary's own install was the worst of them** and is now fatal: `install -m 755 "$TS_BIN"
+  "$BIN_PATH"` ignored its rc, so with an older binary already in place every later step passed
+  *against that old binary* — `completion bash` ran it and succeeded — and the install ended in
+  "setup complete" with the previous version installed. Nothing after it is worth doing, so it
+  exits. `ssh-keygen` is routed too, in both its paths: the closing text names the key's path as
+  though it exists.
   This matters beyond the script: that line is the release gate's pass condition
   ([docs/versioning.md](docs/versioning.md#the-install-gate--alan-runs-installsh-from-his-mac-shell)),
   so the gate could read green on a partial install.

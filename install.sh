@@ -128,18 +128,42 @@ mkdir -p ~/.claude
 echo "🔐 Creating SSH directory for Claude Code..."
 mkdir -p "$HOME/.ssh/claudebox"
 
+# >>> install_problem (#169) -- tests/test_install_finish_truth.sh runs this block
+# Steps that did NOT do what the script told the user they did. One per line,
+# "what|how to fix it". Read only by install_finish, which lives further down in
+# the install_build_variants block. Defined up here because the first thing that
+# can lie is the ssh-keygen below, long before the build (#169).
+INSTALL_PROBLEMS=""
+
+# install_problem <what-did-not-happen> [how-to-fix]: say so NOW, on stderr, and
+# record it so the final verdict can't contradict it (#169). Every step that can
+# fail routes here instead of printing its success line anyway.
+install_problem() {
+	echo "⚠️  $1" >&2
+	if [ -n "${2:-}" ]; then echo "   $2" >&2; fi
+	INSTALL_PROBLEMS="${INSTALL_PROBLEMS}$1|${2:-}
+"
+}
+# <<< install_problem
+
 if [ -f "$HOME/.ssh/claudebox/id_ed25519" ]; then
 	echo "🔑 SSH key already exists at $HOME/.ssh/claudebox/id_ed25519"
 	read -rp "   Replace existing key? [y/N] " response
 	if [[ "$response" =~ ^[Yy]$ ]]; then
 		echo "🗝️ Generating new SSH key for Claude..."
-		ssh-keygen -t ed25519 -C "claude@claude.ai" -f "$HOME/.ssh/claudebox/id_ed25519" -N ""
+		if ! ssh-keygen -t ed25519 -C "claude@claude.ai" -f "$HOME/.ssh/claudebox/id_ed25519" -N ""; then
+			install_problem "the replacement SSH key was NOT generated at $HOME/.ssh/claudebox/id_ed25519 — the OLD key is still there" \
+				"The closing text names that path either way. Generate it yourself, or git-over-SSH from the container will use the old key."
+		fi
 	else
 		echo "   Keeping existing key."
 	fi
 else
 	echo "🗝️ Generating SSH key for Claude..."
-	ssh-keygen -t ed25519 -C "claude@claude.ai" -f "$HOME/.ssh/claudebox/id_ed25519" -N ""
+	if ! ssh-keygen -t ed25519 -C "claude@claude.ai" -f "$HOME/.ssh/claudebox/id_ed25519" -N ""; then
+		install_problem "no SSH key was generated at $HOME/.ssh/claudebox/id_ed25519" \
+			"The closing text names that path as though it exists. git-over-SSH from the container needs it: generate it yourself and re-run, or ignore this if you only use HTTPS."
+	fi
 fi
 
 # This fork builds the image LOCALLY and never pulls from a registry. It must be
@@ -487,20 +511,6 @@ install_prune() {
 	return 0
 }
 
-# Steps after the build that did NOT do what the script told the user they did.
-# One per line, "what|how to fix it". Read only by install_finish (#169).
-INSTALL_PROBLEMS=""
-
-# install_problem <what-did-not-happen> [how-to-fix]: say so NOW, on stderr, and
-# record it so the final verdict can't contradict it (#169). Every post-build
-# step that can fail routes here instead of printing its success line anyway.
-install_problem() {
-	echo "⚠️  $1" >&2
-	if [ -n "${2:-}" ]; then echo "   $2" >&2; fi
-	INSTALL_PROBLEMS="${INSTALL_PROBLEMS}$1|${2:-}
-"
-}
-
 # install_finish <secondary-failed-tag>: the end-of-install verdict. rc 1 if a
 # build failed OR any post-build step reported a problem, so a scripted install
 # can't mistake a partial one for done, and so the caller never reaches the
@@ -522,7 +532,7 @@ install_finish() {
 		done <<-PROBLEMS
 			${INSTALL_PROBLEMS}
 		PROBLEMS
-		echo "   The '$BIN_NAME' binary itself is installed; the items above are not." >&2
+		echo "   The '$BIN_NAME' binary itself is installed; the items above need fixing." >&2
 		rc=1
 	fi
 	return $rc
@@ -541,17 +551,28 @@ fi
 
 echo "📝 Installing $BIN_NAME to $BIN_PATH..."
 mkdir -p "$INSTALL_DIR" 2>/dev/null
+_bin_rc=0
 if [ -w "$INSTALL_DIR" ]; then
-	install -m 755 "$TS_BIN" "$BIN_PATH"
+	install -m 755 "$TS_BIN" "$BIN_PATH" || _bin_rc=$?
 elif command -v sudo >/dev/null 2>&1; then
 	echo "⚠️  $INSTALL_DIR isn't writable; falling back to sudo."
 	echo "    (set DRIDOCK_INSTALL_DIR to a user-writable dir like ~/.local/bin to avoid sudo)"
-	sudo mkdir -p "$INSTALL_DIR" && sudo install -m 755 "$TS_BIN" "$BIN_PATH"
+	{ sudo mkdir -p "$INSTALL_DIR" && sudo install -m 755 "$TS_BIN" "$BIN_PATH"; } || _bin_rc=$?
 else
 	echo "❌ $INSTALL_DIR isn't writable and sudo is unavailable."
 	echo "   Set DRIDOCK_INSTALL_DIR to a writable directory and re-run."
 	exit 1
 fi
+# Fatal, not a recorded problem: nothing after this is worth doing, and with an
+# older binary already at $BIN_PATH every later step PASSES against it — the
+# completion step runs that old binary and succeeds, so the install used to end
+# in "setup complete" with the previous version in place (#169, Bear).
+if [ "$_bin_rc" -ne 0 ]; then
+	echo "❌ could not install $BIN_NAME to $BIN_PATH (rc=$_bin_rc)." >&2
+	echo "   If an older $BIN_NAME is already there, it is still the one that runs — this install changed nothing." >&2
+	exit 1
+fi
+unset _bin_rc
 
 # #41 — on macOS, `bun build --compile` produces an adhoc linker-signed Mach-O.
 # Overwriting the installed binary in place (upgrade path) invalidates the cached
@@ -678,17 +699,17 @@ if [ -z "${DRIDOCK_SKIP_SHELL_HELPERS:-}" ] && [ -f "$SCRIPT_DIR/claudebox-shell
 	elif [ -f "$RC" ] && grep -qF "$MARKER" "$RC"; then
 		echo "🐚 Shell helpers already sourced from $RC (updated $SHARE_DIR/claudebox-shell.sh)"
 	else
-		_rc_rc=0
-		{ echo ""; echo "$MARKER"; echo "source \"$SHARE_DIR/claudebox-shell.sh\""; } >> "$RC" || _rc_rc=$?
-		if [ "$_rc_rc" -eq 0 ]; then
+		# The `if` form, not `|| _rc=$?`: shellcheck 0.9.0 (the container's) raises
+		# SC2320 on reading $? after a compound command, and the gate's shellcheck
+		# version differs by side (#169, Bear).
+		if { echo ""; echo "$MARKER"; echo "source \"$SHARE_DIR/claudebox-shell.sh\""; } >> "$RC"; then
 			echo "🐚 Installed shell helpers -> $SHARE_DIR/claudebox-shell.sh (sourced from $RC)"
 			echo "   new commands: cbx-ps, cbx-sh, cbx-logs, cbx-vm, cbx-claude"
 			echo "   run 'source $RC' or open a new shell to use them."
 		else
-			install_problem "the shell helpers are installed, but $RC could not be updated (rc=$_rc_rc)" \
+			install_problem "the shell helpers are installed, but $RC could not be updated" \
 				"Add this line to it yourself:  source \"$SHARE_DIR/claudebox-shell.sh\""
 		fi
-		unset _rc_rc
 	fi
 	unset _sh_rc
 fi
@@ -702,11 +723,19 @@ COMPLETION_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/bash-completion/completions
 # is EXECUTED, so a failure here is the canary for a binary that cannot run at all.
 _comp_rc=0
 if mkdir -p "$COMPLETION_DIR"; then
-	if "$BIN_PATH" completion bash > "$COMPLETION_DIR/$BIN_NAME" 2>/dev/null; then
+	# Run the binary FIRST and write the file second, so the two failures are
+	# told apart: a failed redirect used to be reported as "the binary may not be
+	# executable at all" (#169, Bear). The binary's own stderr is left visible.
+	if _comp_out="$("$BIN_PATH" completion bash)"; then
+		if printf '%s\n' "$_comp_out" > "$COMPLETION_DIR/$BIN_NAME"; then
 		echo "🐚 Installed bash completion -> $COMPLETION_DIR/$BIN_NAME"
 		if [ -z "${BASH_COMPLETION_VERSINFO:-}" ] && ! [ -r /usr/local/etc/profile.d/bash_completion.sh ] && ! [ -r /opt/homebrew/etc/profile.d/bash_completion.sh ] && ! [ -r /opt/local/etc/bash_completion ]; then
 			echo "   ℹ️  bash-completion not detected — install it (e.g. 'brew install bash-completion') for auto-loading,"
 			echo "      or source the file yourself:  source $COMPLETION_DIR/$BIN_NAME"
+		fi
+		else
+			install_problem "bash completion could not be written to $COMPLETION_DIR/$BIN_NAME" \
+				"Tab-completion for '$BIN_NAME' is unavailable; nothing else is affected."
 		fi
 	else
 		_comp_rc=$?
@@ -717,7 +746,7 @@ else
 	install_problem "could not create $COMPLETION_DIR, so bash completion was NOT installed" \
 		"Tab-completion for '$BIN_NAME' is unavailable; nothing else is affected."
 fi
-unset _comp_rc
+unset _comp_rc _comp_out
 
 install_finish "$INSTALL_SECONDARY_FAILED" || exit 1
 echo "✅ dridock (Claude Code) setup complete! You can now use '$BIN_NAME' command from any directory."

@@ -21,7 +21,8 @@ bad() { echo "  FAIL: $1"; FAIL=$((FAIL + 1)); }
 echo "--- install.sh: \"setup complete\" only when it is (#169) ---"
 local tmp; tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' RETURN
 local fn="$tmp/finish.sh"
-sed -n '/^# >>> install_build_variants/,/^# <<< install_build_variants/p' "$INSTALL" > "$fn"
+{ sed -n '/^# >>> install_problem/,/^# <<< install_problem/p' "$INSTALL"
+  sed -n '/^# >>> install_build_variants/,/^# <<< install_build_variants/p' "$INSTALL"; } > "$fn"
 [ -s "$fn" ] && ok "extracted the install_finish block" || { bad "marker block missing from install.sh"; return 1; }
 grep -q 'install_problem()' "$fn" && ok "install_problem is inside the extracted block" || bad "install_problem not in the marker block (the test can't reach it)"
 
@@ -119,6 +120,18 @@ done <<-STEPS
 	could not remove the stale|stale-binary
 STEPS
 [ -z "$unrouted" ] && ok "all six post-build steps route their own failure into the verdict" || bad "these steps fail silently again:$unrouted"
+
+# ssh-keygen runs long BEFORE the tail, and the closing text names the key's path
+# as though it exists, so it is checked against the whole script (#169, Bear's
+# "your call" -- included because it is the same claim-without-checking).
+local keygen=0
+grep -q 'install_problem "no SSH key was generated' "$INSTALL" && keygen=$((keygen + 1))
+grep -q 'install_problem "the replacement SSH key was NOT generated' "$INSTALL" && keygen=$((keygen + 1))
+[ "$keygen" -eq 2 ] && ok "both ssh-keygen paths route their failure (fresh key and replacement)" \
+    || bad "only $keygen/2 ssh-keygen failures are routed; the closing text still claims the key is there"
+grep -q '^# >>> install_problem' "$INSTALL" \
+    && ok "install_problem has its own marked block, so it is defined before ssh-keygen uses it" \
+    || bad "install_problem is not in a marked block above its first use"
 # and none of them may announce success unconditionally again
 printf '%s\n' "$tail_src" | grep -q 'echo "📝 Installed host-agent.py' \
     && printf '%s\n' "$tail_src" | grep -B3 'echo "📝 Installed host-agent.py' | grep -q '_ha_rc" -eq 0' \
