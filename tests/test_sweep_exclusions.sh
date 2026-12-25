@@ -97,7 +97,6 @@ done
 # becomes a rubber stamp.
 local bad_excuse=""
 for b in $excused; do
-    [ "${#:-0}" -ge 0 ] || :
     case "$(sweep_ok_reason "$REPO/tests/$b")" in
         ?????????*) ;;
         *) bad_excuse="$bad_excuse $b" ;;
@@ -119,8 +118,8 @@ local all; all="$(ls "$REPO"/tests/test_*.sh | wc -l | tr -d ' ')"
 local form
 for form in 'docker run x' 'out="$''(docker ps)"' 'echo a; docker rm x' \
             'if docker run x; then' '! docker ps' 'timeout 60 docker run x' \
-            'DOCKER_HOST=x docker ps' 'xargs docker rm' 'k=$ANTHROPIC_API_KEY' \
-            'k=$CLAUDE_CODE_OAUTH_TOKEN'; do
+            'DOCKER_HOST=x docker ps' 'xargs docker rm' 'n=${#a}; docker run x' \
+            '-e "K=$ANTHROPIC_''API_KEY"' '-e "K=$CLAUDE_CODE_''OAUTH_TOKEN"'; do
     printf '%s\n' "$form" > "$tmp/form.sh"
     [ "$(_sx_hits "$tmp/form.sh")" -gt 0 ] \
         && ok "detects: $form" \

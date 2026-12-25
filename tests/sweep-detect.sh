@@ -23,6 +23,14 @@
 # `docker`, while `echo "see docker build"` and a trailing `# docker compose up`
 # lose theirs.
 #
+# KNOWN LIMITS, deliberate and listed so the next reader doesn't assume more
+# than this does (Bear, #168 re-review). These read 0 and no test needs them
+# today: `bash -c "docker run x"` (the invocation is inside a quoted span with no
+# command substitution), `/usr/bin/docker run x` (a path, not a bare word) and a
+# bare `docker` at the end of a line (nothing follows it). A swept test that
+# needs one of these is still caught the moment it runs in the sweep -- loudly,
+# by failing -- so the cost of each is a late signal, not a silent one.
+#
 # A quoted span is KEPT when it contains a command substitution, because
 # `out="$(docker ps)"` is a real invocation inside quotes (also Bear's table).
 _sweep_strip() {
@@ -40,13 +48,24 @@ _sweep_strip() {
             }
         }
         line = head line; head = ""
-        sub(/#.*/, "", line)        # what is left of a comment once quotes are gone
+        # `(^|space)` before the #: a bare /#.*/ also cuts at ${#a}, so
+        # `n=${#a}; docker run x` lost its invocation (Bear, #168 re-review).
+        sub(/(^|[[:space:]])#.*/, "", line)
         print line
     }' "$1" 2>/dev/null
 }
 
 sweep_docker_hits() {
-    _sweep_strip "$1" | grep -cE '(^|[^[:alnum:]_./-])docker[[:space:]]|start_container|CLAUDE_CODE_OAUTH_TOKEN|ANTHROPIC_API_KEY'
+    # Two passes, because the two halves need different text. `docker` is matched
+    # on the stripped line, so prose doesn't count. The API tokens are matched
+    # with QUOTES INTACT: `-e "ANTHROPIC_API_KEY=$ANTHROPIC_API_KEY"` is how
+    # tests/test_api.sh:23 and tests/test_cron.sh:38 actually pass them, and
+    # stripping quotes read 0 for exactly that form -- narrower than the anchored
+    # version this replaced, which saw it (Bear caught this on re-review, with a
+    # swept probe carrying `curl -H "x-api-key: $ANTHROPIC_API_KEY"`).
+    { _sweep_strip "$1" | grep -E '(^|[^[:alnum:]_./-])docker[[:space:]]|start_container'
+      grep -vE '^[[:space:]]*#' "$1" | grep -E 'CLAUDE_CODE_OAUTH_TOKEN|ANTHROPIC_API_KEY'
+    } | wc -l | tr -d ' '
 }
 
 # A swept file may drive Docker if it says why, in the file, with a reason — the

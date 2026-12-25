@@ -67,7 +67,9 @@ Format roughly follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   already provides, starts no container and needs no token. Also: the list is now
   `CONTAINER_FILES`, because `setup()` builds the test VM and image on every run either way, so the
   sweep was never docker-free; and the doc's function tally is gone rather than corrected, since
-  any new test makes it stale.
+  any new test makes it stale. The two halves match different text: the API tokens are matched with
+  quotes intact, because `-e "ANTHROPIC_API_KEY=$ANTHROPIC_API_KEY"` is how `tests/test_api.sh` and
+  `tests/test_cron.sh` pass them and stripping quotes read 0 for exactly that form.
 
 ## [6.2.0] - 2026-12-24
 
