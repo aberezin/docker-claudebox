@@ -1,5 +1,6 @@
 # The ids below are a contract: `cb-report-bug` and `dridock report-bug` prefill
-# them through the new-issue URL. tests/test_report_bug.sh checks they match.
+# them through the new-issue URL. Text fields only (input, textarea): GitHub
+# doesn't prefill a dropdown (#170). tests/test_report_bug.sh checks they match.
 name: Bug report
 description: Something in dridock itself (the CLI, the entrypoint, the image, networking) misbehaves.
 labels: [bug]
@@ -31,16 +32,11 @@ body:
     attributes:
       label: claude CLI version
       description: "`claude --version`"
-  - type: dropdown
+  - type: input
     id: layer
     attributes:
       label: Layer
-      options:
-        - other
-        - wrapper
-        - entrypoint
-        - image
-        - networking
+      description: wrapper, entrypoint, image, networking or other
     validations:
       required: true
   - type: textarea

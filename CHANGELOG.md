@@ -37,6 +37,9 @@ Format roughly follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   and a failed cold start also tell "no address yet" from "this terminal can't reach it". On macOS
   the second is usually the **Local Network** permission (System Settings > Privacy & Security),
   which third-party terminals such as iTerm2 need; a macOS upgrade can leave it off.
+- **The prefilled bug-report link now fills in Layer too (#170).** It was a dropdown, and GitHub
+  prefills only text fields from a link, so it opened as "None" and had to be picked by hand. It's
+  a text field now, with the five values in its description.
 
 ## [6.2.0] - 2026-12-24
 

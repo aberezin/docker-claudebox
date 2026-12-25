@@ -159,12 +159,16 @@ url="$(grep -o 'https://[^ ]*issues/new?[^ ]*' <<<"$out" | tail -1)"
 ids="$(sed -n 's/^    id: //p' "$form" | sort | tr '\n' ' ')"
 keys="$(tr '&' '\n' <<<"${url#*\?}" | sed 's/=.*//' | grep -vE '^(template|title)$' | sort | tr '\n' ' ')"
 [ -n "$ids" ] && [ "$ids" = "$keys" ] && ok "every form field is prefilled and nothing else: $ids" || bad "form ids '$ids' vs link keys '$keys'"
+# Matching ids aren't enough: GitHub fills only text fields from a link, and left
+# our dropdown at None (#170, seen on the live form).
+missing="$(awk '/^  - type: /{t=$3} /^    id: /{if (t != "input" && t != "textarea") print $2 "=" t}' "$form")"
+[ -z "$missing" ] && ok "every prefilled field is a type GitHub prefills" || bad "GitHub won't prefill: $missing"
 [[ "$url" == *"layer=networking"* ]] && [[ "$url" == *"b%20%26%20c%20%3D%20%231"* ]] && ok "values are URL-encoded" || bad "encoding: $url"
 local missing=""; for k in version host layer report; do
     grep -q "^    id: $k$" "$form" && grep -qE "\b$k: f\.$k" "$ts" || missing="$missing $k"; done
 [ -z "$missing" ] && ok "the host's link (BugReport.ts) uses the same ids" || bad "BugReport.ts and the form disagree on:$missing"
 missing=""; for k in wrapper entrypoint image networking other; do
-    grep -q "^        - $k$" "$form" && grep -q "\"$k\"" "$ts" || missing="$missing $k"; done
+    grep -A4 '^    id: layer$' "$form" | grep 'description:' | grep -qw "$k" && grep -q "\"$k\"" "$ts" || missing="$missing $k"; done
 [ -z "$missing" ] && ok "the form and the host offer the same layers" || bad "layers disagree on:$missing"
 rb -- "long" <<<"$(printf 'x%.0s' {1..8000})"
 url="$(grep -o 'https://[^ ]*issues/new?[^ ]*' <<<"$out" | tail -1)"
