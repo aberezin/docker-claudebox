@@ -140,6 +140,21 @@ except:
 
 # ── helpers ──────────────────────────────────────────────────────────────────
 
+# Does this test file launch a container or need the live API? Counts `docker` in
+# COMMAND position, the container launcher below, and the OAuth token, with
+# comments dropped first — prose that merely mentions docker doesn't count, which
+# is the distinction #168 turned on.
+#
+# It lives HERE, not in its only caller, for a reason worth keeping: the pattern
+# has to name the very tokens it looks for, so in a tests/test_*.sh file it would
+# match itself, and the caller asserts that no swept test file matches. The honest
+# place is outside the population being checked, and helpers belong in common.sh
+# anyway. Teaching the check to skip its own definition is the #155 trap.
+container_test_hits() {
+    grep -vE '^[[:space:]]*#' "$1" 2>/dev/null \
+        | grep -cE '(^|[;&|(]|\$\()[[:space:]]*docker[[:space:]]|start_container|OAUTH'
+}
+
 json_get() {
     python3 -c "import sys,json; print(json.load(sys.stdin)$1)"
 }

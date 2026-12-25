@@ -139,12 +139,14 @@ below runs against the exact commit that will be tagged, with the new version in
    gives the spread and leaves the shape alone.)
 
    ```sh
-   DOCKER_FILES="test_api.sh test_build.sh test_cron.sh test_cron_telegram.sh \
-                 test_e2e_telegram.sh test_entrypoint.sh test_entrypoint_sidecar_warning.sh"
+   # >>> sweep_exclusions (#168) -- tests/test_sweep_exclusions.sh reads this list
+   CONTAINER_FILES="test_api.sh test_build.sh test_cron.sh test_cron_telegram.sh \
+                    test_e2e_telegram.sh test_entrypoint.sh"
+   # <<< sweep_exclusions
    run=""
    for f in tests/test_*.sh; do
        b=$(basename "$f")
-       case " $DOCKER_FILES " in *" $b "*) continue ;; esac
+       case " $CONTAINER_FILES " in *" $b "*) continue ;; esac
        run="$run $(awk 'BEGIN{x=0}{l=$0;sub(/#.*/,"",l);
            if(x==0){if(l~/ALL_TESTS\+=\(/){sub(/.*ALL_TESTS\+=\(/,"",l);x=1}else next}
            if(l~/\)/){sub(/\).*/,"",l);x=0} print l}' "$f" \
@@ -154,9 +156,18 @@ below runs against the exact commit that will be tagged, with the new version in
    ```
 
    `tests/test_shell_tests_registered.sh` (#140) guarantees the `ALL_TESTS` scrape sees every
-   file, so this enumerates the same population the runner does. Report the **file** count with
-   the function count: "26 suites" in the 6.0.0 record meant files, while 91 functions are
-   registered in all, most of them in the seven excluded ones.
+   file, so this enumerates the same population the runner does, and
+   `tests/test_sweep_exclusions.sh` (#168) guarantees the list above is the set that really
+   launches a container — a name on it that doesn't is red, and so is a file that does without
+   being on it. Report the **file** count with the function count: "26 suites" in the 6.0.0
+   record meant files, while 103 functions are registered in all, most of them in the six
+   excluded ones.
+
+   **The list is not about whether Docker exists.** `setup()` creates the test VM and builds the
+   `:test` image on *every* run, this sweep included, on both backends — that cost is paid either
+   way. These six are held back because they start containers and call the live API, which is
+   time and money per test. The name `DOCKER_FILES` invited the mistake #168 fixed: a file was on
+   the list for being called `test_entrypoint_sidecar_warning.sh`, not for needing anything.
 4. **Hands-on checks**, listed on the release issue: the behaviours no test can show,
    usually "a second live process survives" (6.0.0: #126's refusal with the first
    session still alive, #138's cron refresh). Before any check that retags

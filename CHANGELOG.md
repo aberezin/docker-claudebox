@@ -40,6 +40,21 @@ Format roughly follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **The prefilled bug-report link now fills in Layer too (#170).** It was a dropdown, and GitHub
   prefills only text fields from a link, so it opened as "None" and had to be picked by hand. It's
   a text field now, with the five values in its description.
+- **The release gate's macOS sweep ran a smaller population than it reported (#168).** Step 2.3
+  subtracts a list of container-requiring test files from `tests/test_*.sh`. The list named
+  `test_entrypoint_sidecar_warning.sh`, which needs no container at all — 71 lines, no docker, no
+  image, no token, and its one `docker` match is a comment explaining why the behaviour matters. It
+  was on the list by name association with `test_entrypoint.sh`, so every macOS gate swept one file
+  fewer than it reported, and the file passes, so nothing ever went red.
+  `tests/test_shell_tests_registered.sh` (#140) guarantees the scrape sees every file; nothing
+  checked the set the sweep then *subtracts*. Now `tests/test_sweep_exclusions.sh` reads the list
+  out of `docs/versioning.md` and checks both directions — a listed name that launches no container
+  is red, and so is a file that launches one without being listed. The detector counts `docker` in
+  command position only, so the comment that hid this is no longer evidence of anything, and a
+  control pins that. Also: the list is now `CONTAINER_FILES`, because `setup()` builds the test VM
+  and image on every run either way — these six are held back for starting containers and calling
+  the live API, not for needing a daemon the others don't; and the doc's "91 functions" is now the
+  measured 103.
 
 ## [6.2.0] - 2026-12-24
 
