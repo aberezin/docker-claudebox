@@ -61,7 +61,26 @@ Format roughly follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   This matters beyond the script: that line is the release gate's pass condition
   ([docs/versioning.md](docs/versioning.md#the-install-gate--alan-runs-installsh-from-his-mac-shell)),
   so the gate could read green on a partial install.
-
+- **`test.sh` counted a skipped test as a pass (#171).** `_test_outcome` had two states: a test
+  that returned 0 without a `FAIL` line passed. So a test that skipped itself — no `bun`, no docker
+  daemon, a uid it couldn't get — was reported as coverage it never provided, and the release gate's
+  "N passed, 0 failed" could include tests that asserted nothing. There is now a third state:
+  rc 0, no `FAIL`, and **not one assertion line** is a skip. The results line reads
+  `N passed, M failed, K skipped`, and the skipped tests are **named** under `asserted nothing:`,
+  because a bare count doesn't say what went unverified. Skips don't fail the suite; a test that
+  skips some cases but asserts others is still a pass. Both reporter forms count as assertions —
+  `  ok   name` from the self-contained tests and `  OK: name` from `common.sh`'s `assert_*`
+  helpers — since a detector that knew only one would call every `assert_eq`-based test empty.
+  Measured on the real log: `test_cron_slug_mirror` with `bun` hidden read `pass` under the old
+  rule and `skip` under the new one.
+- **A false claim in `tests/sweep-detect.sh`'s own header (#168, corrected here).** It said a swept
+  test using one of the detector's known-missed forms "is still caught, loudly, by failing". It
+  isn't: `setup()` builds the test VM on every run, so such a test simply works — it passes, quietly
+  spending the time and live API calls the exclusion list exists to avoid. Wrong in the same way a
+  `# swallow-ok:` reason that isn't true is wrong.
+- **`tests/test_report_bug.sh` wrote to its caller's scope** (#170 review): `missing=` sat four
+  lines above the `local missing=""` that later shadowed it, so it worked only because the read was
+  adjacent to the write. It has its own name now, declared with the other locals.
 - **`dridock start` no longer replaces a good VM address with an empty one (#172).** When the VM
   was already running and the Mac couldn't reach it, `start` said nothing and saved an empty
   `DRIDOCK_VM_IP`, so the claudebot had no address to give you for its apps. It now keeps the

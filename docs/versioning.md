@@ -126,6 +126,25 @@ below runs against the exact commit that will be tagged, with the new version in
    versions, so they describe that host rather than the sweep: another machine could be tighter or
    worse.
 
+   **Two `test.sh` runs cannot overlap on a Mac.** Both use the same throwaway VM profile
+   (`cb-cbxtest`), so a second invocation started while a sweep is running dies on a
+   `lima.yaml` the first has already cleaned up — and the message blames colima, not the
+   collision. Run them one at a time; the sweep already running is the one to wait for.
+   (#171, after exactly this on the #168 gate. The sweep itself was unaffected: it had
+   finished.)
+
+   **`shellcheck` differs by side, so a clean run on one does not cover the other.** The
+   container has 0.9.0 and Arfy's Mac has 0.12.0, and 0.9.0 has three times now flagged
+   something 0.12.0 passes (SC2120 on a no-op `||`, SC2320 on reading `$?` after a compound
+   command). A branch whose shell changes are checked on only one side is checked on only
+   one side — say which in the report (#171).
+
+   **Read the runner's rc, not your filter of its output.** `bash test.sh <name>` with a
+   name that doesn't exist prints a usage message and exits 1 — and a `grep -E 'FAIL|passed,'`
+   over that output shows *nothing*, which reads exactly like a clean run. A filtered run
+   that produced no lines at all has not passed; it has not run (#171, after a force-push
+   off the back of one).
+
    **To find out which step it is**, on the next slow run: `setup()` prints two lines before the
    first test (`tests/common.sh:221,227`) — `creating throwaway test VM (cb-cbxtest)...` then
    `building dridock test image (dridock:test) into cb-cbxtest...` — so *which of those the long
@@ -166,6 +185,15 @@ below runs against the exact commit that will be tagged, with the new version in
    Docker without saying why. Report the **file** count with the function count, both measured
    on the day ("26 suites" in the 6.0.0 record meant files); don't carry a written-down total,
    which goes stale at the next test anyone adds.
+
+   **Report the skip count too, and treat any skip as unfinished gate work (#171).** Since #171
+   the results line is `N passed, M failed, K skipped`, and a skipped test is one that returned
+   0 **without asserting anything** — a missing `bun`, an unreachable docker daemon, a uid it
+   couldn't get. Those used to count as passes, so a sweep could report full coverage it never
+   provided. Skips don't fail the suite, and `test.sh` names them under `asserted nothing:`;
+   a gate report that shows skips has to say which tool was missing and what went unverified,
+   because on that run the thing those tests check was not checked at all. A test that skips
+   *some* cases but asserts others is a pass, by design — its own SKIP lines stay visible.
 
    **The list is not about whether Docker exists, and the sweep is not docker-free.** `setup()`
    creates the test VM and builds the `:test` image on *every* run, this sweep included, on both

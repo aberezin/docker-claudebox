@@ -154,15 +154,19 @@ rb GH_FAIL="gh: Not Found (HTTP 404)" -- file "$(basename "$d")" --approve "$c" 
 # ── 8. The link's keys are the form's field ids, in both writers ──────────────
 reset
 rb -- "a title" --layer networking <<<"b & c = #1"
-local url ids keys k ts="$REPO_DIR/dridock-ts/src/domain/BugReport.ts" form="$REPO_DIR/.github/ISSUE_TEMPLATE/bug_report.yml"
+local url ids keys k untyped ts="$REPO_DIR/dridock-ts/src/domain/BugReport.ts" form="$REPO_DIR/.github/ISSUE_TEMPLATE/bug_report.yml"
 url="$(grep -o 'https://[^ ]*issues/new?[^ ]*' <<<"$out" | tail -1)"
 ids="$(sed -n 's/^    id: //p' "$form" | sort | tr '\n' ' ')"
 keys="$(tr '&' '\n' <<<"${url#*\?}" | sed 's/=.*//' | grep -vE '^(template|title)$' | sort | tr '\n' ' ')"
 [ -n "$ids" ] && [ "$ids" = "$keys" ] && ok "every form field is prefilled and nothing else: $ids" || bad "form ids '$ids' vs link keys '$keys'"
 # Matching ids aren't enough: GitHub fills only text fields from a link, and left
 # our dropdown at None (#170, seen on the live form).
-missing="$(awk '/^  - type: /{t=$3} /^    id: /{if (t != "input" && t != "textarea") print $2 "=" t}' "$form")"
-[ -z "$missing" ] && ok "every prefilled field is a type GitHub prefills" || bad "GitHub won't prefill: $missing"
+# Its own name, declared with the locals above: as `missing=` this sat four lines
+# above the `local missing=""` below, so it wrote to the CALLER's scope and the
+# later `local` shadowed it. It worked only because the read is adjacent to the
+# write (#170 review, fixed on #171).
+untyped="$(awk '/^  - type: /{t=$3} /^    id: /{if (t != "input" && t != "textarea") print $2 "=" t}' "$form")"
+[ -z "$untyped" ] && ok "every prefilled field is a type GitHub prefills" || bad "GitHub won't prefill: $untyped"
 [[ "$url" == *"layer=networking"* ]] && [[ "$url" == *"b%20%26%20c%20%3D%20%231"* ]] && ok "values are URL-encoded" || bad "encoding: $url"
 local missing=""; for k in version host layer report; do
     grep -q "^    id: $k$" "$form" && grep -qE "\b$k: f\.$k" "$ts" || missing="$missing $k"; done

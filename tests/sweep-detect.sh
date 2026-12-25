@@ -27,9 +27,15 @@
 # than this does (Bear, #168 re-review). These read 0 and no test needs them
 # today: `bash -c "docker run x"` (the invocation is inside a quoted span with no
 # command substitution), `/usr/bin/docker run x` (a path, not a bare word) and a
-# bare `docker` at the end of a line (nothing follows it). A swept test that
-# needs one of these is still caught the moment it runs in the sweep -- loudly,
-# by failing -- so the cost of each is a late signal, not a silent one.
+# bare `docker` at the end of a line (nothing follows it).
+#
+# What a miss COSTS, stated correctly: nothing fails. setup() builds the test VM
+# on every run, so a swept test that drives docker by one of these forms simply
+# WORKS -- it runs in the sweep and passes, quietly spending the time and the live
+# API calls the exclusion list exists to avoid. An earlier version of this comment
+# claimed such a test "is still caught, loudly, by failing". That was false, and
+# wrong in the same way a `# swallow-ok:` reason that isn't true is wrong (#168,
+# corrected on #171). Nothing catches it but someone noticing the sweep got slower.
 #
 # A quoted span is KEPT when it contains a command substitution, because
 # `out="$(docker ps)"` is a real invocation inside quotes (also Bear's table).

@@ -59,9 +59,18 @@ done
 #     colon or a space), so narration like "  FAILED to reach the host" doesn't
 #     fail a passing test. A reporter that wants to be caught prints FAIL: or
 #     FAIL followed by a space.
-_test_outcome() {   # $1 = the test's own rc, $2 = its log file; echoes pass|fail
+_test_outcome() {   # $1 = the test's own rc, $2 = its log file; echoes pass|fail|skip
     if [ "$1" -ne 0 ] || grep -qE "^[[:space:]]*FAIL[: ]" "$2"; then
         echo fail
+    elif ! grep -qE "^[[:space:]]*(ok|OK)[: ]" "$2"; then
+        # rc 0, no FAIL, and not one assertion: this test asserted NOTHING. It was
+        # counted as a pass, so a test that skipped itself -- for a missing bun, an
+        # absent docker daemon, a uid it couldn't get -- was reported as coverage
+        # it never provided (#171). Both reporter forms count: the self-contained
+        # tests print "  ok   name", common.sh's assert_* helpers print "  OK: name",
+        # and a detector that knew only one would call every assert_eq-based test
+        # empty.
+        echo skip
     else
         echo pass
     fi
@@ -84,6 +93,8 @@ echo ""
 
 FAILED=0
 PASSED=0
+SKIPPED=0
+SKIPPED_NAMES=""
 
 for t in "${TESTS_TO_RUN[@]}"; do
     echo "--- $t ---"
@@ -98,17 +109,31 @@ for t in "${TESTS_TO_RUN[@]}"; do
     else
         rc_first=${PIPESTATUS[0]}
     fi
-    if [ "$(_test_outcome "$rc_first" "$log_file")" = fail ]; then
-        FAILED=$((FAILED + 1))
-        [ "$rc_first" -eq 0 ] && echo "  ^^ counted FAILED: assertion failed but the test function returned 0"
-    else
-        PASSED=$((PASSED + 1))
-    fi
+    case "$(_test_outcome "$rc_first" "$log_file")" in
+        fail)
+            FAILED=$((FAILED + 1))
+            [ "$rc_first" -eq 0 ] && echo "  ^^ counted FAILED: assertion failed but the test function returned 0"
+            ;;
+        skip)
+            SKIPPED=$((SKIPPED + 1))
+            SKIPPED_NAMES="$SKIPPED_NAMES $t"
+            echo "  ^^ counted SKIPPED: returned 0 without asserting anything — this test verified NOTHING"
+            ;;
+        *)
+            PASSED=$((PASSED + 1))
+            ;;
+    esac
     test_teardown
 done
 
 echo ""
-echo "=== results: $PASSED passed, $FAILED failed ==="
+echo "=== results: $PASSED passed, $FAILED failed, $SKIPPED skipped ==="
+if [ "$SKIPPED" -gt 0 ]; then
+    # Named, because "3 skipped" doesn't tell you what went unverified. A skip is
+    # not a failure and does not fail the suite -- but a release gate run with any
+    # skips is not a clean sweep, and the gate's report says which (#171).
+    echo "    asserted nothing:$SKIPPED_NAMES"
+fi
 
 if [ "$FAILED" -gt 0 ]; then
     exit 1

@@ -69,12 +69,42 @@ verdict fail 0 "  ok   first assertion" "  FAIL second assertion" "  thing: 1 pa
 verdict pass 0 "  ok   expected FAIL for a bad input"
 verdict pass 0 "  ok   self-test: flags  x || true"
 # FAILED is narration, not a reporter: the char after FAIL must be : or space.
-verdict pass 0 "  FAILED to reach the host, retrying"
+# "FAILED to" must not read as a FAIL assertion. Paired with an ok line so this
+# case tests the FAIL boundary ALONE: on its own the log asserts nothing, which
+# since #171 is a skip, and the two concerns would otherwise be entangled.
+verdict pass 0 "  ok   the real assertion" "  FAILED to reach the host, retrying"
+verdict skip 0 "  FAILED to reach the host, retrying"
 verdict pass 0 "  ok   0 FAILures"
 # An empty log from a test that returned 0 is a pass, not a false alarm.
 : > "$tmp/empty"
-[ "$(_test_outcome 0 "$tmp/empty")" = pass ] && ok "pass: rc=0 with an empty log" \
-    || bad "empty log counted as a failure"
+# An empty log used to be a pass. It is a SKIP now: rc 0 with not one assertion
+# means the test verified nothing, and calling that a pass is #171 exactly. The
+# original point of this case still holds — an empty log is not a FAILURE — so
+# what changed is pass→skip, not pass→fail.
+[ "$(_test_outcome 0 "$tmp/empty")" = skip ] && ok "skip: rc=0 with an empty log asserted nothing" \
+    || bad "empty log is '$(_test_outcome 0 "$tmp/empty")'; expected skip (#171)"
+
+# --- the three-state contract (#171) ---
+# A test that skips itself for a missing tool returns 0 and prints no assertion.
+verdict skip 0 "  SKIP cron slug mirror: needs python3 and bun (have bun=no)" "  cron slug mirror: 0 passed, 0 failed (skipped)"
+# Both reporter forms are assertions: "  ok   x" (self-contained) and "  OK: x"
+# (common.sh's assert_* helpers). A detector that knew only one would report
+# every assert_eq-based test as having asserted nothing.
+verdict pass 0 "  OK: assert_eq style"
+verdict pass 0 "  ok   plain style"
+# A test that skips SOME cases but asserts others is a pass, not a skip: it did
+# verify something, and the skip lines stay visible in its own output.
+verdict pass 0 "  SKIP one case: needs sudo" "  ok   the other case"
+# Skip never outranks a real failure.
+verdict fail 0 "  SKIP needs bun" "  FAIL: something broke"
+verdict fail 1 "  SKIP needs bun"
+# The runner must own the three names it branches on.
+grep -qE 'skip\)' "$REPO/test.sh" && ok "test.sh branches on the skip outcome" \
+    || bad "test.sh ignores 'skip', so a skipped test is counted as something else"
+grep -q 'passed, \$FAILED failed, \$SKIPPED skipped' "$REPO/test.sh" \
+    && ok "the results line reports the skip count" || bad "the results line has no skip column"
+grep -q 'asserted nothing:\$SKIPPED_NAMES' "$REPO/test.sh" \
+    && ok "skipped tests are named, not just counted" || bad "a skip count with no names says nothing actionable"
 
 # ── the regression this replaces: the old pattern missed the common form ────
 grep -qE '\^\[\[:space:\]\]\*FAIL\[: \]' "$REPO/test.sh" \
