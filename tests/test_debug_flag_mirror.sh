@@ -52,12 +52,14 @@ local bun=""; bun="$(command -v bun || { [ -x "$HOME/.bun/bin/bun" ] && echo "$H
 local c d l want got_sh got_cron got_api got_ts mism=0
 for c in "${cases[@]}"; do
     IFS='|' read -r d l want <<< "$c"
+    # Empty for "-|-", and test.sh runs this under set -u, where bash 3.2 calls an
+    # empty array unbound: hence the ${a[@]+…} form below (#178).
     local -a envargs=()
     [ "$d" != "-" ] && envargs+=("DRIDOCK_DEBUG=$d")
     [ "$l" != "-" ] && envargs+=("DEBUG=$l")
-    got_sh=$(env -u DRIDOCK_DEBUG -u DEBUG "${envargs[@]}" bash -c ". '$tmp/sh.sh'; _dridock_debug_decide \"\${DRIDOCK_DEBUG:-}\" \"\${DEBUG:-}\"" 2>/dev/null)
-    got_cron=$(env -u DRIDOCK_DEBUG -u DEBUG "${envargs[@]}" python3 -c "import os; exec(open('$tmp/cron.py').read()); print(1 if _debug_on() else 0)")
-    got_api=$(env -u DRIDOCK_DEBUG -u DEBUG "${envargs[@]}" python3 -c "import os; exec(open('$tmp/api_server.py').read()); print(1 if _debug_on() else 0)")
+    got_sh=$(env -u DRIDOCK_DEBUG -u DEBUG ${envargs[@]+"${envargs[@]}"} bash -c ". '$tmp/sh.sh'; _dridock_debug_decide \"\${DRIDOCK_DEBUG:-}\" \"\${DEBUG:-}\"" 2>/dev/null)
+    got_cron=$(env -u DRIDOCK_DEBUG -u DEBUG ${envargs[@]+"${envargs[@]}"} python3 -c "import os; exec(open('$tmp/cron.py').read()); print(1 if _debug_on() else 0)")
+    got_api=$(env -u DRIDOCK_DEBUG -u DEBUG ${envargs[@]+"${envargs[@]}"} python3 -c "import os; exec(open('$tmp/api_server.py').read()); print(1 if _debug_on() else 0)")
     got_ts="$want"
     [ -n "$bun" ] && got_ts=$("$bun" "$tmp/ts.ts" "$d" "$l" 2>&1)
     if [ "$got_sh$got_cron$got_api$got_ts" != "$want$want$want$want" ]; then

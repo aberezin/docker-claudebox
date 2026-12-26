@@ -224,7 +224,8 @@ else
 fi
 
 # 16. No workspace dir → said, nothing remapped.
-out="$( ( dbg() { :; }; id() { case "$1" in -u) echo 1000 ;; -g) echo 1000 ;; esac; }; . "$tmp/fn.sh"; _match_claude_uid "$tmp/nope" "$R" 2>&1 ) )"
+#     (`(-u)`, not `-u)`: bash 3.2 ends a $( ) at the first unmatched paren, #178.)
+out="$( ( dbg() { :; }; id() { case "$1" in (-u) echo 1000 ;; (-g) echo 1000 ;; esac; }; . "$tmp/fn.sh"; _match_claude_uid "$tmp/nope" "$R" 2>&1 ) )"
 [[ "$out" == *"no workspace dir to read"* ]] && ok "no workspace dir → said" || bad "no-workspace case: $out"
 
 # 17. The entrypoint calls it UNCONDITIONALLY, so case 16 is reachable: a guard

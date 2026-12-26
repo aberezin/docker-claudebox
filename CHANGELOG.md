@@ -30,9 +30,9 @@ Format roughly follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
-- **Two tests no longer need GNU tools (#178).** They used options a stock Mac's `stat` and
-  `touch` don't have, and passed only where GNU versions came first. The macOS test sweep now
-  puts the Mac's own tools first.
+- **Five tests now work with a stock Mac's own tools (#178).** Two used options Apple's `stat` and
+  `touch` don't have, and three broke under its bash 3.2. They passed only where newer versions
+  came first. The macOS test sweep now puts the Mac's own tools first.
 
 ## [6.3.1] - 2026-12-26
 

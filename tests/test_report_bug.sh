@@ -22,6 +22,13 @@ ok()  { echo "  ok   $1"; PASS=$((PASS + 1)); }
 bad() { echo "  FAIL: $1"; FAIL=$((FAIL + 1)); }
 echo "--- cb-report-bug: drafts, approval, filing (#160) ---"
 
+# What cb-report-bug needs. It runs only in the image, which has all of these; a
+# stock Mac has no timeout (macOS 26). Checked here because `ln -s ""` below
+# succeeds and leaves a dangling link (Arfy, #178).
+local t missing="" need="bash env mktemp rm timeout awk uname cat head tail grep sed sha256sum cut date mkdir basename jq tr sort"
+for t in $need; do command -v "$t" >/dev/null 2>&1 || missing="$missing $t"; done
+if [ -n "$missing" ]; then echo "  SKIP: cb-report-bug needs tools this host doesn't have:$missing"; return 0; fi
+
 local tmp; tmp="$(mktemp -d)"
 mkdir -p "$tmp/bin" "$tmp/nogh" "$tmp/ws/client-acme/.dridock"
 cat > "$tmp/bin/gh" <<'STUB'
@@ -37,7 +44,7 @@ STUB
 printf '#!/usr/bin/env bash\necho "9.8.7 (Claude Code)"\n' > "$tmp/bin/claude"
 chmod +x "$tmp/bin/gh" "$tmp/bin/claude"
 # A PATH with everything the helper needs except gh, as in the minimal image.
-local t; for t in bash env mktemp rm timeout awk uname cat head tail grep sed sha256sum cut date mkdir basename jq tr sort; do
+for t in $need; do
     ln -s "$(command -v "$t")" "$tmp/nogh/$t"
 done
 ln -s "$tmp/bin/claude" "$tmp/nogh/claude"
@@ -53,7 +60,7 @@ rb() {
         DRIDOCK_BUG_DRAFTS_DIR="$tmp/drafts" DRIDOCK_VERSION=6.2.0 DRIDOCK_IMAGE_VARIANT=full \
         DRIDOCK_HOST_PLATFORM=darwin-arm64 DRIDOCK_WORKSPACE="$tmp/ws/client-acme" \
         CLAUDECODE=1 CLAUDE_CODE_SESSION_ATTENDED=1 CLAUDE_CODE_ENTRYPOINT=cli \
-        "${vars[@]}" bash "$RB" "$@" 2>&1)"; rc=$?
+        ${vars[@]+"${vars[@]}"} bash "$RB" "$@" 2>&1)"; rc=$?
 }
 posts()  { grep -c -- '-X POST' "$tmp/gh.log" 2>/dev/null; }
 newest() { ls "$tmp/drafts"/*.md 2>/dev/null | tail -1; }
