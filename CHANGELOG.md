@@ -28,6 +28,12 @@ Format roughly follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- **Two tests no longer need GNU tools (#178).** They used options a stock Mac's `stat` and
+  `touch` don't have, and passed only where GNU versions came first. The macOS test sweep now
+  puts the Mac's own tools first.
+
 ## [6.3.1] - 2026-12-26
 
 A small release, not breaking. The one you will notice: `./install.sh` now stops if your Mac's

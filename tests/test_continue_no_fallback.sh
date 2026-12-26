@@ -109,7 +109,7 @@ else
     d="$tmp/c/projects/-u-my-proj-v2"
     mkdir -p "$d"
     [ -z "$(_last_session_id)" ] && ok "no transcripts → no id (the hint falls back to the placeholder)" || bad "id from an empty dir"
-    : > "$d/old-1111.jsonl"; touch -d '2 hours ago' "$d/old-1111.jsonl"; : > "$d/new-2222.jsonl"
+    : > "$d/old-1111.jsonl"; touch -t 202001010000 "$d/old-1111.jsonl"; : > "$d/new-2222.jsonl"
     [ "$(_last_session_id)" = "new-2222" ] && ok "the newest transcript's id, under Claude's slug for the path" || bad "wrong id: '$(_last_session_id)'"
 fi
 

@@ -86,10 +86,12 @@ test_githooks_install() {
     else
         _bad "installed copy differs from .githooks/pre-commit"
     fi
-    if [ "$(stat -c %a "$d/.git/hooks/pre-commit" 2>/dev/null)" = "755" ]; then
+    # GNU stat, then a stock Mac's (#178). Both failing shows both errors below.
+    local mode; mode="$(stat -c %a "$d/.git/hooks/pre-commit" 2>&1)" || mode="$(stat -f %Lp "$d/.git/hooks/pre-commit" 2>&1)" || mode="unreadable ($mode)"
+    if [ "$mode" = "755" ]; then
         _ok "installed mode is 755 (git skips a non-executable hook in silence)"
     else
-        _bad "installed mode is $(stat -c %a "$d/.git/hooks/pre-commit" 2>/dev/null), expected 755"
+        _bad "installed mode is $mode, expected 755"
     fi
 
     # ── 3. idempotent, and --check is then silent ───────────────────────────

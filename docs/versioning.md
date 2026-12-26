@@ -105,6 +105,11 @@ below runs against the exact commit that will be tagged, with the new version in
    ask it to run, and on macOS that creates a VM (see step 3).
 3. **macOS (Arfy):** the sweep below, `bun test`, and `tsc --noEmit`, each rc read directly.
 
+   **Put the Mac's own tools first:** `export PATH="/usr/bin:/bin:/usr/sbin:/sbin:$PATH"` before
+   the sweep. Arfy's account has GNU tools ahead of Apple's, and the container has only GNU ones,
+   so a test that needed GNU `stat` passed on both and failed on a stock Mac (#178). With this
+   line the run answers for the Mac everyone else has, `/bin/bash` 3.2 included.
+
    Exclude the daemon suites **by file**, not by function name. A skip list of function
    names looks more precise and isn't: `^test_cron$` doesn't match `test_cron_end_to_end_fires`,
    so six daemon tests ran without a daemon and reported `45 passed, 6 failed` during 6.0.0's
