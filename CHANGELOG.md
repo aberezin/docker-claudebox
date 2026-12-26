@@ -35,6 +35,15 @@ Format roughly follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   gate by construction — it had already been corrected three releases running, then twice more in
   one day. It now says every measurement falls between 65s and 300s, nearly all of it silent, and
   points at the release records, where each gate's 2.3 report names its own timing.
+- **The release gate now says which skips are expected and which are unfinished work (#171).**
+  Five are expected and each has a fixed answer: the four live Telegram tests in
+  `tests/test_e2e_telegram.sh` are exempt for good (Alan, 2026-12-25) — they need a login session
+  for a real Telegram account stored on a test machine, and that risk outweighs what they'd catch
+  — and `test_entrypoint_workspace_ownership` always skips on the `docker` backend, so the macOS
+  side runs it by name at each release. Both files are left out of the by-file sweep already. A
+  gate report still names all five and never counts a skip as a pass; any other skip is
+  unfinished work. Before #171 a skip was indistinguishable from a pass in the results line, so
+  there was nothing for this policy to attach to.
 
 ### Fixed
 

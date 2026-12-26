@@ -195,6 +195,14 @@ below runs against the exact commit that will be tagged, with the new version in
    because on that run the thing those tests check was not checked at all. A test that skips
    *some* cases but asserts others is a pass, by design — its own SKIP lines stay visible.
 
+   **Five skips are expected, and each has a fixed answer.** The four tests in
+   `tests/test_e2e_telegram.sh` are exempt from the gate for good (Alan, 2026-12-25): they need a
+   login session for a real Telegram account stored on a test machine, and that risk outweighs
+   what they'd catch. `test_entrypoint_workspace_ownership` always skips on the docker backend, so
+   the macOS side runs it by name at each release (`bash test.sh test_entrypoint_workspace_ownership`);
+   the sweep above leaves its file out. A gate report still names all five, and never counts a
+   skip as a pass. Any other skip is unfinished work.
+
    **The list is not about whether Docker exists, and the sweep is not docker-free.** `setup()`
    creates the test VM and builds the `:test` image on *every* run, this sweep included, on both
    backends — that cost is paid either way. These six are held back because they **start
