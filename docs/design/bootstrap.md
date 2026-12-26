@@ -118,6 +118,10 @@ It wraps whatever intent it's given in the standard BRIEF.md template, ensures
 `.dridock/` exists, and initializes project config. It is **idempotent-safe**: it
 won't clobber an existing brief without `--force`.
 
+**To size the VM before it exists**, write `.dridock/config.yml` first, with only what you
+care about (`vm:` with `cpu`, `memory`, `disk`). Bootstrap keeps the file, sets its `id:`, and
+says so (#182; before 6.3.3 it replaced the file with the defaults and said nothing).
+
 ### 2a. `--name` — the project's label (6.0, #123)
 
 A project's name is part of its identity: containers are named `claude-<name>-<id>`

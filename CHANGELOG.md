@@ -35,6 +35,12 @@ Format roughly follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   which a VM's mount can answer differently from the Mac. A read gets the Mac's own answer, so
   the check now covers what it used to list as not checkable from Linux.
 
+### Fixed
+- **`dridock bootstrap` keeps a `.dridock/config.yml` you wrote beforehand (#182).** It used to
+  replace the file with the defaults and print the same line as for a new one, so a VM sized down
+  on purpose came up at 4 CPUs and 8 GiB. Now it only sets the `id`, and says it kept the rest.
+  A `config.yml` that exists but can't be read is refused instead of replaced.
+
 ## [6.3.2] - 2026-12-26
 
 Nothing changes in how dridock works. This release is about testing dridock itself: a script that

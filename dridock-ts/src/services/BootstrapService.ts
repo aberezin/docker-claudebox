@@ -1,9 +1,10 @@
 import type { FileSystem } from "../infra/FileSystem.ts";
 import type { HostCommandRunner } from "../infra/HostCommandRunner.ts";
 import type { MachineConfig } from "./MachineConfig.ts";
-import { parseTopLevelString } from "./ProjectConfig.ts";
+import { parseTopLevelString, setTopLevelString } from "./ProjectConfig.ts";
 import { scanOrphans, formatMintWarning } from "./OrphanSessionScanner.ts";
 import { cbNum } from "../domain/units.ts";
+import { DridockError } from "../domain/errors.ts";
 
 /**
  * `dridock bootstrap` — the scaffolding service. Ports the essential shape
@@ -57,6 +58,13 @@ export class BootstrapService {
   constructor(private readonly deps: BootstrapDeps, private readonly idGen: () => string = generateProjectId) {}
 
   async run(opts: BootstrapOptions): Promise<BootstrapOutcome> {
+    // A read that fails looks like a missing file below, and writing over it
+    // would lose the project's id as well as its settings (#182, #42). Checked
+    // before anything is written.
+    const configPath = `${opts.root}/.dridock/config.yml`;
+    if ((await this.deps.fs.exists(configPath)) && (await this.deps.fs.readTextOrUndefined(configPath)) === undefined) {
+      throw new DridockError(`bootstrap: ${configPath} exists but can't be read, so nothing was changed. Fix its permissions, or move it away to start fresh.`);
+    }
     const briefPath = `${opts.root}/.dridock/BRIEF.md`;
     if ((await this.deps.fs.exists(briefPath)) && !opts.force) {
       return { kind: "brief-exists" };
@@ -96,9 +104,11 @@ export class BootstrapService {
     // orphan (#42 facet 2). Bash-parity with cb_init_project_config's
     // cb_project_id gate at wrapper.sh:504/523 that this port had lost.
     const cfg = await this.writeInitialConfig(opts.root);
-    this.deps.onNotice(cfg.preserved
-      ? `  ✓ .dridock/config.yml (preserved existing id ${cfg.id})\n`
-      : `  ✓ .dridock/config.yml (gitignored)\n`);
+    this.deps.onNotice({
+      preserved: `  ✓ .dridock/config.yml (preserved existing id ${cfg.id})\n`,
+      completed: `  ✓ .dridock/config.yml (kept what you wrote, set id: ${cfg.id}; gitignored)\n`,
+      created: `  ✓ .dridock/config.yml (gitignored)\n`,
+    }[cfg.how]);
     const id = cfg.id;
 
     // gitignore always ensured
@@ -108,27 +118,36 @@ export class BootstrapService {
   }
 
   /**
-   * cb_init_project_config equivalent — either PRESERVES an existing real
-   * `id:` (bash-parity, wrapper.sh:504+523 gate), or mints a fresh id and
-   * writes `.dridock/config.yml`. Never clobbers an existing id.
+   * cb_init_project_config equivalent. Never discards a config.yml that has
+   * something in it:
+   *   - a real `id:` is PRESERVED, file untouched (bash-parity,
+   *     wrapper.sh:504+523 gate);
+   *   - no real id: one is minted and only that line is written (#182), so a
+   *     config written before bootstrap sizes the VM. Keys it leaves out get
+   *     their defaults where they're read (ProjectConfig.vmSize);
+   *   - missing or blank: the generated template.
    *
    * #42 regression: the pre-fix version always minted + always overwrote,
    * silently orphaning the id-keyed `~/.claude` mount on any bootstrap
    * re-run (lineage: #17, #30, #31, #32).
    */
-  private async writeInitialConfig(root: string): Promise<{ id: string; preserved: boolean }> {
+  private async writeInitialConfig(root: string): Promise<{ id: string; how: "preserved" | "completed" | "created" }> {
     const configPath = `${root}/.dridock/config.yml`;
     const existing = await this.deps.fs.readTextOrUndefined(configPath);
     const existingId = existing !== undefined ? parseTopLevelString(existing, "id") : undefined;
     // Preserve any REAL existing id — anything that isn't the sentinel
     // "auto" or empty. Same shape as ProjectConfig.projectId's read-side.
     if (existingId !== undefined && existingId !== "auto" && existingId !== "") {
-      return { id: existingId, preserved: true };
+      return { id: existingId, how: "preserved" };
     }
     // About to mint — check whether a fresh id would orphan sibling
     // session dirs under a different existing id (#42 facet 2).
     await this.warnIfSessionsWillBeOrphaned(root);
     const id = this.idGen();
+    if (existing !== undefined && existing.trim() !== "") {
+      await this.deps.fs.writeTextAtomic(configPath, setTopLevelString(existing, "id", id), { mode: 0o644 });
+      return { id, how: "completed" };
+    }
     const cpu = cbNumOr(await this.deps.machine.machineDefault("vm.default_cpu"), 4);
     const memory = await this.deps.machine.machineDefault("vm.default_memory") ?? "8GiB";
     const disk = await this.deps.machine.machineDefault("vm.default_disk") ?? "60GiB";
@@ -144,7 +163,7 @@ network:
 # features: []            # opt-in tool bundles, e.g. [typescript, python] — list them: 'dridock features'
 `;
     await this.deps.fs.writeTextAtomic(configPath, content, { mode: 0o644 });
-    return { id, preserved: false };
+    return { id, how: "created" };
   }
 
   /**

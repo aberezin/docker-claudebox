@@ -1,5 +1,6 @@
 # .dridock/config.sample.yml — schema reference (committed).
-# dridock generates the real, gitignored .dridock/config.yml on first run.
+# 'dridock bootstrap' generates the real, gitignored .dridock/config.yml. If you
+# wrote one first, it keeps your settings and only sets the id.
 #
 # Everything in THIS file is machine-local: it must differ per clone or per
 # host, which is why the real config.yml is gitignored.
