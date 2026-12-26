@@ -41,10 +41,15 @@ gate_sha256() {
 # is accepted, which takes sudo. When one refuses and the caller's PATH has a
 # working one, that one is used, and said. Otherwise it's in GATE_TOOLS_BROKEN,
 # as " name name ".
+#
+# The replacements are small wrappers in one fixed directory, not a temp one: the
+# PATH that stock-path prints is only good while they exist.
+GATE_SHIMS="${XDG_CACHE_HOME:-$HOME/.cache}/dridock/gate-shims"
 GATE_TOOLS_NOTES=""
 GATE_TOOLS_BROKEN=" "
 gate_use_stock_tools() {
-	local caller="$PATH" t first alt d out shims="" dirs=()
+	local caller="$PATH" t first alt d out used="" dirs=()
+	for t in git make python3; do rm -f "${GATE_SHIMS:?}/$t"; done   # an earlier run's may not be needed now
 	PATH="${GATE_STOCK_PATH:-/usr/bin:/bin:/usr/sbin:/sbin}:$PATH"; export PATH; hash -r
 	IFS=: read -ra dirs <<< "$caller"
 	for t in git make python3; do
@@ -56,17 +61,18 @@ gate_use_stock_tools() {
 		if out="$("$first" --version 2>&1 < /dev/null)"; then continue; fi
 		alt=""
 		for d in ${dirs[@]+"${dirs[@]}"}; do
-			if [ "$d/$t" != "$first" ] && [ -x "$d/$t" ] && "$d/$t" --version >/dev/null 2>&1 < /dev/null; then alt="$d/$t"; break; fi
+			if [ "$d" != "$GATE_SHIMS" ] && [ "$d/$t" != "$first" ] && [ -x "$d/$t" ] && "$d/$t" --version >/dev/null 2>&1 < /dev/null; then alt="$d/$t"; break; fi
 		done
-		if [ -n "$alt" ] && { [ -n "$shims" ] || shims="$(mktemp -d)"; } \
-			&& printf '#!/bin/sh\nexec "%s" "$@"\n' "$alt" > "$shims/$t" && chmod +x "$shims/$t"; then
+		if [ -n "$alt" ] && mkdir -p "$GATE_SHIMS" \
+			&& printf '#!/bin/sh\nexec "%s" "$@"\n' "$alt" > "$GATE_SHIMS/$t" && chmod +x "$GATE_SHIMS/$t"; then
+			used=1
 			GATE_TOOLS_NOTES="$GATE_TOOLS_NOTES$first won't run, so $alt is used instead. It said: ${out%%$'\n'*}"$'\n'
 		else
 			GATE_TOOLS_BROKEN="$GATE_TOOLS_BROKEN$t "
 			GATE_TOOLS_NOTES="$GATE_TOOLS_NOTES$first won't run, and there's no other $t on PATH. It said: ${out%%$'\n'*}"$'\n'
 		fi
 	done
-	if [ -n "$shims" ]; then PATH="$shims:$PATH"; hash -r; fi
+	if [ -n "$used" ]; then PATH="$GATE_SHIMS:$PATH"; hash -r; fi
 }
 
 # stdout is only the PATH, so it can be captured; everything else is on stderr.
@@ -231,7 +237,9 @@ gate_install() {
 	local tool tools=""
 	gate_use_stock_tools
 	for tool in bash git stat sed find docker colima bun; do
-		tools="$tools $(command -v "$tool" || echo "$tool:MISSING")"  # swallow-ok: the miss is what gets reported
+		line="$(command -v "$tool" || echo "$tool:MISSING")"  # swallow-ok: the miss is what gets reported
+		case "$line" in "$GATE_SHIMS"/*) line="$(sed -n 's/^exec "\(.*\)" "$@"$/\1/p' "$line")" ;; esac   # what the wrapper runs
+		tools="$tools $line"
 	done
 	echo "**Tools**"
 	gate_note "used:$tools"

@@ -78,7 +78,7 @@ gate() {
     local env=()
     while [ "$1" != -- ]; do env+=("$1"); shift; done; shift
     rc=0
-    out="$(env -u DRIDOCK_INSTALL_DIR -u DRIDOCK_BIN_NAME -u DRIDOCK_IMAGE_NAME -u DRIDOCK_INFRA_PROFILE \
+    out="$(env -u XDG_CACHE_HOME -u DRIDOCK_INSTALL_DIR -u DRIDOCK_BIN_NAME -u DRIDOCK_IMAGE_NAME -u DRIDOCK_INFRA_PROFILE \
         PATH="$stub:$PATH" GATE_STOCK_PATH="$stub" HOME="$home" TMPDIR="$tmp/$n" GATE_ROOT="$fx" FAKE_IMG="$img" FAKE_CALLS="$tmp/$n/calls" \
         ${env[@]+"${env[@]}"} "$BASH" "$REPO/gate.sh" "$@" 2>&1)" || rc=$?
 }
@@ -138,10 +138,10 @@ gate PATH="$tmp/$n/gnu:$stub:$PATH" -- install
 # Apple's git refuses to run until Xcode's licence is accepted (Arfy's trial, #177).
 refusing() { local x; for x in "$@"; do printf '%s\n' '#!/usr/bin/env bash' 'echo "You have not agreed to the Xcode license agreements." >&2; exit 69' > "$stub/$x"; chmod +x "$stub/$x"; done; }
 fixture; refusing git; gate PATH="$stub:$PATH" -- install
-[ "$rc" -eq 0 ] && [[ "$out" == *"$stub/git won't run, so "*"/git is used instead. It said: You have not agreed"* ]] \
+[ "$rc" -eq 0 ] && [[ "$out" == *"$stub/git won't run, so "*"/git is used instead. It said: You have not agreed"* && "$out" != *"used: "*gate-shims*"won't run"* ]] \
     && ok "install: a git that won't run is replaced by one that does, and said" || bad "refusing git, another on PATH (rc=$rc): $out"
 fixture; refusing git; mkdir "$tmp/$n/min"
-local x; for x in bash env cat sed grep id dirname mktemp chmod; do ln -s "$(command -v "$x")" "$tmp/$n/min/$x"; done
+local x; for x in bash env cat sed grep id dirname mktemp chmod mkdir rm; do ln -s "$(command -v "$x")" "$tmp/$n/min/$x"; done
 gate PATH="$stub:$tmp/$n/min" -- install
 red "install: with no git that runs, it stops and says why" "no git that runs"
 [[ "$out" == "**Tools**"*"no other git on PATH. It said: You have not agreed"*"**FAIL**"* && "$out" != *"at \`\`"* ]] && [ ! -s "$tmp/$n/calls" ] \
@@ -149,10 +149,20 @@ red "install: with no git that runs, it stops and says why" "no git that runs"
 gate PATH="$stub:$tmp/$n/min" -- stock-path
 [ "$rc" -eq 1 ] && [[ "$out" == *"no usable PATH"*git* ]] && ok "stock-path: fails when a tool the sweep needs won't run" || bad "stock-path broken (rc=$rc): $out"
 fixture; refusing git
-out="$(PATH="$PATH" GATE_STOCK_PATH="$stub" "$BASH" "$REPO/gate.sh" stock-path 2>/dev/null)"; rc=$?
-[ "$rc" -eq 0 ] && [ "$(printf '%s\n' "$out" | wc -l | tr -d ' ')" = 1 ] && PATH="$out" git --version >/dev/null 2>&1 \
-    && [ "$(PATH="$out" command -v docker)" = "$stub/docker" ] \
+# Looked up in a fresh shell: this one may have hashed docker, and bash 3.2's
+# command -v then answers from the hash, whatever PATH says (Arfy, #177).
+sp() { env -u XDG_CACHE_HOME PATH="$1" HOME="$home" GATE_STOCK_PATH="$stub" "$BASH" "$REPO/gate.sh" stock-path 2>/dev/null; }
+rc=0; out="$(sp "$PATH")" || rc=$?
+[ "$rc" -eq 0 ] && [ "$(printf '%s\n' "$out" | wc -l | tr -d ' ')" = 1 ] && env PATH="$out" bash -c 'git --version' >/dev/null 2>&1 \
+    && [ "$(env PATH="$out" bash -c 'command -v docker')" = "$stub/docker" ] \
     && ok "stock-path: prints one PATH, stock tools first, with a git that works" || bad "stock-path (rc=$rc): $out"
+rc=0; out="$(sp "$out")" || rc=$?
+[ "$rc" -eq 0 ] && ! grep -q gate-shims "$home/.cache/dridock/gate-shims/git" && env PATH="$out" bash -c 'git --version' >/dev/null 2>&1 \
+    && ok "stock-path: run again on its own output, the git wrapper doesn't point at itself" || bad "stock-path twice (rc=$rc): $out"
+[ "$(ls "$home/.cache/dridock/gate-shims")" = git ] && ok "stock-path: one fixed directory, holding only what was needed" || bad "shims: $(ls "$home/.cache/dridock/gate-shims")"
+rm "$stub/git"; out="$(sp "$PATH")"
+[[ "$out" != *gate-shims* ]] && [ ! -e "$home/.cache/dridock/gate-shims/git" ] \
+    && ok "stock-path: once git runs again, its old wrapper is gone" || bad "stale shim: $out"
 fixture; gate -- tree; chmod -R u+w "$fx/.git"; mv "$fx/.git" "$fx/not-git"; gate GIT_CEILING_DIRECTORIES="$tmp" -- tree
 red "tree: a checkout git can't read is one named failure" "can't read this checkout"
 
