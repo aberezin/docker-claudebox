@@ -28,6 +28,13 @@ Format roughly follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [6.3.1] - 2026-12-26
+
+A small release, not breaking. The one you will notice: `./install.sh` now stops if your Mac's
+`bun` is older than the version this repo pins, and prints the command to update it (#174).
+
+To upgrade: `./install.sh`, then in each project `dridock down && dridock start`.
+
 ### Changed
 
 - **The `bun` version is pinned (#174).** `bun` compiles the `dridock` binary, and nothing recorded
