@@ -115,7 +115,7 @@ gate_baked_map() {
 
 # ── tree ─────────────────────────────────────────────────────────────────────
 gate_tree() {
-	local out f bad srcs=() line
+	local out rc=0 srcs=() line
 	if ! out="$(git -C "$GATE_ROOT" rev-parse --short HEAD 2>&1)"; then
 		echo "**Checkout** \`$GATE_ROOT\` ($(uname -s), $(id -un))"
 		gate_bad "$(command -v git || echo git) can't read this checkout:"; printf '%s\n' "$out" | gate_list  # swallow-ok: only names the tool in a failure already being reported
@@ -135,28 +135,19 @@ gate_tree() {
 	# Unreadable files fail the macOS build even when .dockerignore names them
 	# (#114). install.sh's install_clear_unreadable guards the same class but
 	# deletes bun's temp files as it goes; this only reports, so it can be run on
-	# someone else's checkout. find's -perm narrows the list; [ -r ] decides. A path find itself
-	# couldn't enter is on its stderr, which counts as a failure too.
-	bad=""
-	if ! out="$(find "$GATE_ROOT" -path "$GATE_ROOT/.git" -prune -o \( -type f -o -type d \) \
-		\( ! -perm -u+r -o ! -user "$(id -u)" -o -type d ! -perm -u+x \) -print 2>&1)"; then
-		bad="(find could not walk the whole checkout)"$'\n'
-	fi
-	while IFS= read -r f; do
-		[ -n "$f" ] || continue
-		if [ -d "$f" ]; then [ -r "$f" ] && [ -x "$f" ] && continue
-		elif [ -r "$f" ]; then continue; fi
-		bad="$bad$f"$'\n'
-	done <<< "$out"
-	if [ -n "$bad" ]; then
-		gate_bad "unreadable by $(id -un); the macOS image build would fail on these:"
-		printf '%s' "$bad" | gate_list
+	# someone else's checkout.
+	#
+	# It reads a byte of every file instead of asking `[ -r ]` (#179). Through the
+	# VM's mount the Mac decides whether a read succeeds, but `[ -r ]` can be
+	# answered from the modes and owners the mount presents, and those aren't
+	# always the Mac's (#149). What couldn't be read or entered is on stderr.
+	out="$(find "$GATE_ROOT" -path "$GATE_ROOT/.git" -prune -o -type f -exec head -c 1 {} + 2>&1 >/dev/null)" || rc=$?
+	if [ "$rc" -ne 0 ] || [ -n "$out" ]; then
+		gate_bad "$(id -un) can't read these; the macOS image build would fail on them:"
+		printf '%s\n' "${out:-(find exited $rc without naming one)}" | gate_list
 	else
-		gate_ok "no unreadable file or directory"
+		gate_ok "every file opens and every directory can be entered"
 	fi
-	# Seen through the VM's mount, modes are the Mac's (a mode-000 file shows, and
-	# reads fail), but owners are not: every file looks like ours (#149).
-	[ "$(uname -s)" = Darwin ] || gate_note "not checkable from $(uname -s): a file another macOS account owns and this one can't read"
 
 	if ! out="$(find "$GATE_ROOT" -path "$GATE_ROOT/.git" -prune -o -name '*.bun-build' -print 2>/dev/null)"; then
 		gate_bad "couldn't look everywhere for bun temp files"

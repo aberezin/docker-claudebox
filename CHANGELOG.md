@@ -28,6 +28,13 @@ Format roughly follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+- **Releases no longer wait for Alan to install (#179).** Arfy's `gate.sh install --project` and
+  Bear's `gate.sh tree` on Alan's checkout are the install gate; Alan installs after the release.
+- **`gate.sh tree` reads a byte of every file (#179)** instead of asking whether it looks readable,
+  which a VM's mount can answer differently from the Mac. It no longer lists anything as not
+  checkable from Linux.
+
 ## [6.3.2] - 2026-12-26
 
 Nothing changes in how dridock works. This release is about testing dridock itself: a script that

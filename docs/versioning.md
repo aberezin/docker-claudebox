@@ -57,7 +57,8 @@ one but not the other — you get subtle, confusing breakage. The version makes 
 
 How a version branch becomes a release. This is the order 6.0.0 ran (#137, #142); the
 model behind it is in [Version branches](#version-branches--release-xyz-137). The
-version branch's owner drives it, Alan runs the Mac steps, Arfy runs the macOS suite.
+version branch's owner drives it, Arfy runs the macOS steps, and Alan gives the go for the tag
+and for master. Alan installs after the release, not before it (#179).
 
 **0. Ready:** the milestone's open count is 0, and every issue branch is merged into
 `release-X.Y.Z`.
@@ -83,16 +84,17 @@ below runs against the exact commit that will be tagged, with the new version in
   `tail`'s rc, which produced a false tsc result during 6.0.0.
 
 **2. The gate**, all against that tip:
-1. **Install (Alan, Mac shell):** `./install.sh` on the tip, ending in `✅ setup complete`
-   ([the install gate](#the-install-gate--alan-runs-installsh-from-his-mac-shell)), then
-   `dridock down && dridock start` in the harness project; `dridock checkversion` then
-   reads **in sync for both variants**, full and minimal (#111: a minimal image once sat
-   ten releases behind a fresh full one, and the release record is where both are
-   confirmed). If the export fails with
-   `parent snapshot … does not exist`, run `docker --context colima-cb-infra builder prune -af`
-   and install again (cb-infra's image store, not the code; seen at 6.0.0).
-2. **In-container (Bear):** the container runs the new image (its `.Image` is the
-   `dridock:latest` id, label `X.Y.Z`); the baked files are the new ones; the **full
+1. **Install ([the install gate](#the-install-gate)):** both halves on the tip, each posted whole
+   on the release issue.
+   - **Arfy, macOS:** `bash gate.sh install --project ~/Development/gate-trial`. It installs,
+     checks **both variants** in cb-infra against the checkout (#111: a minimal image once sat
+     ten releases behind a fresh full one), restarts that project and checks what it runs.
+   - **Bear:** `bash gate.sh tree` on **Alan's checkout**, at the tip.
+
+   If the export fails with `parent snapshot … does not exist`, run
+   `docker --context colima-cb-infra builder prune -af` and install again (cb-infra's image
+   store, not the code; seen at 6.0.0).
+2. **In-container (Bear):** the **full
    `bash test.sh` with no arguments** (it takes *function* names, not file names: 6.0.0's
    first run passed file names and ran nothing); and every `tests/test_*.py` (CLAUDE.md
    names them). **Run this from the real workspace checkout, never from a git worktree
@@ -256,6 +258,12 @@ only carries the tags we push.
 tag, the master range, and each gate step with its evidence and environment); delete
 `release-X.Y.Z` (the tag marks the commit; a hotfix branches from the tag); cut the next
 `release-X.Y.(Z+1)` or `release-X.(Y+1).0` from master, with a milestone of the same name.
+
+**5. Alan installs, whenever it suits:** `git checkout master && git pull --ff-only && bash gate.sh install`,
+then `dridock down && dridock start`. Bear then checks that the harness container's `.Image` is the
+new `dridock:latest` and its baked files are the release's, and posts that on the release issue.
+A problem here is a problem in a released version: it gets a fix release, and Alan stays on the
+previous one until then (Alan's decision, 2026-12-26, #177).
 
 ## Branch naming — `<issue#>-<slug>`
 
@@ -449,82 +457,57 @@ seen on #62/#64: each agent waits for the other, or both merge and one clobbers.
 Ownership decides *who*; it does not decide *whether it has been verified* — a branch
 still needs its sign-off before its owner merges it.
 
-### The install gate — Alan runs `./install.sh` from his Mac shell
+### The install gate
 
-> **On trial (#177):** `gate.sh` runs this gate with nobody at the keyboard and prints its
-> evidence as one block to post. `bash gate.sh tree` checks a checkout for what breaks or
-> pollutes a build and no diff shows; `bash gate.sh install --project DIR` (macOS) installs,
-> checks both images against the checkout, restarts that project and checks its VM's copy
-> too. A green restart means the refresh of that VM's image worked. It doesn't mean the VM was
-> current before: `down` and start repair a stale one first (Arfy tampered with one to see). Use
-> a project whose conversation you don't need: it sends one prompt, in a new session, and the
-> next `dridock start` there may continue that one. **Until the trial is done, everything below still applies, and Alan's run is still
-> required.**
+**An install from a Mac shell, plus a check of Alan's checkout. Alan doesn't run either (#179).**
+Both print their evidence as one block, which goes on the issue whole:
 
-**Since #137 (Alan's option B, the middle path):** a branch that touches the build path
-needs this run **before it merges into the version branch**; every other change,
-baked files included, is checked once, at release, on the version branch tip (see
-[Version branches](#version-branches--release-xyz-137)).
+| Half | Who | Command | What it answers |
+|---|---|---|---|
+| Install | Arfy, macOS | `bash gate.sh install --project ~/Development/gate-trial` | Does this commit install on macOS, are both images built from it, and does a restarted project run it? |
+| Tree | Bear, in the container | `bash gate.sh tree` on Alan's checkout | Does Alan's own tree hold anything that would break or pollute a build, and that no diff shows? |
 
-**A branch that touches the build path is not DONE — issue closed, branch deleted —
-until Alan has run `./install.sh` on that code, from his shell on the Mac, and it has
-ended in `✅ setup complete`.** Running it before the merge is the preferred order and
-the one to ask for; merging first is allowed on the terms below, which is why the rule
-is written against "done" rather than "merged". The build path is
+**When it runs.** A branch that touches the build path needs both halves **before it merges into
+the version branch**. Every other change, baked files included, is checked once, at release, on
+the version branch tip ([Version branches](#version-branches--release-xyz-137)). The build path is
 any of: `install.sh`, `Makefile`, `Dockerfile`, `.dockerignore`, and dridock-ts's build
-(`dridock-ts/package.json`, `bunfig.toml`, the lockfile, `.bun-version`). The reviewer's sign-off is
-still required, but for these branches it isn't enough on its own.
+(`dridock-ts/package.json`, `bunfig.toml`, the lockfile, `.bun-version`). The reviewer's sign-off
+is still required, but for these branches it isn't enough on its own.
 
-**The runtime is part of the gate, and it is decided by the SHELL, not the directory.**
-`DRIDOCK_BACKEND` auto-selects `docker` inside a container (`Makefile:24`), so the same
-checkout gives macOS + colima from Alan's Mac shell and Linux + the ambient daemon from a
-container shell — and only the first can hit the macOS-only xattr failure this gate exists
-for (#114). A claudebot's container mounts Alan's checkout at its own host path, so the
-path alone does not tell you which ran. Nor is "Alan's Mac" reliably one tree: on
-2026-11-13 there were three checkouts on it, two of them months stale and without the
-guard installed (§ Installing the guard above is about one of those; the third, under
-`tmp/`, was identified by layout — it was deleted before anyone read its remote). He
-deleted both on 2026-11-15, so there is one today — but the count is a fact about a
-moment, not a property of the host, and the directories are being renamed
-`*-claudebox` → `*-dridock`, so treat any path literal in this file as dated evidence
-rather than something to look up. The merge note therefore quotes **the shell and the
-checkout path**, not only the final line: "Alan's bash (aberezin), in
-`/Users/aberezin/…/<checkout>`" is the claim that can be checked; "Alan ran it" is not.
+**The install half must run from a Mac shell.** `DRIDOCK_BACKEND` auto-selects `docker` inside a
+container (`Makefile:24`), so the same checkout builds under Linux from a container shell, where
+the macOS-only failure this gate exists for can't happen (#114). `gate.sh install` refuses to run
+anywhere else, and its block names the account, the macOS version and the checkout path.
 
-How it runs — the preferred order:
+**Why the tree half can run from a container.** Alan's checkout is mounted there, and it's the Mac
+that decides whether a read succeeds: a mode-000 file on the mount is refused even to the
+container's root. So `gate.sh tree` reads a byte of every file and never asks `[ -r ]`, which can
+be answered from the modes and owners the mount presents (#179).
 
-1. The owner pushes the branch, gets the sign-off, then asks Alan in a WHERE/TYPE block:
-   `git fetch && git checkout <branch> && ./install.sh`.
-2. Alan pastes the output. The owner checks that it ended in `✅ setup complete` and
-   quotes that line, the checkout path, and what it built (since #111 an install builds
-   both variants), in the merge note. Since #169 that line means what it says: every
-   post-build step that can fail reports through `install_problem`, and `install_finish`
-   returns 1 if any fired, so the line is unreachable on a partial install. Before #169 it
-   printed whether or not `host-agent.py`, the `/dridock` skill, the shell helpers, the
-   codesign re-sign or `completion bash` had worked — **a gate reading green over a step
-   that silently did nothing**. If you see `❌ this install is INCOMPLETE`, the items under
-   it are the ones that didn't land; the binary itself is installed.
-3. The owner fast-forwards master. Because the merge is a fast-forward, the binary
-   Alan just installed is exactly what master becomes. If the branch is abandoned
-   instead, `git checkout master && ./install.sh` puts master's binary back.
+**What a green doesn't cover:**
+- **Another Mac.** Arfy's and Alan's accounts are on the same one. When both ran this on 6.3.2 the
+  reports agreed on every check, which is one machine measured twice, not two environments.
+  That Mac has passed both with Apple's `git`, `make` and `python3` refusing to run and, once
+  Xcode's licence was accepted, with them working: two different paths through `gate.sh`.
+- **The restart half beyond one account**, on macOS + colima + virtiofs. After a release, Bear's
+  check of the harness container confirms the *result* a second time, not the script.
+- **A stale VM.** A green restart means the refresh of that VM's image worked. It doesn't mean the
+  VM was current before: `down` and start repair a stale one first (Arfy tampered with one to see).
+- **What is particular to Alan's account**: shell, credentials, macOS permissions. That can show up
+  only after a release, and Alan accepted it (step 5 of [Release steps](#release-steps)). A change
+  that depends on one of those gets a hands-on check instead.
 
-**If it merged first.** Not a precedent-driven rule — on the record the gate has held
-whenever it applied (see the precedents below) — but a fallback written before it is
-needed. The gate costs a two-variant image build plus a round trip through Alan, so there
-will be a moment when merging first looks right, and an unwritten fallback gets improvised
-in exactly that moment. The terms:
+**The project it restarts** should be one whose conversation nobody needs: the gate sends one
+prompt in a new session, and the next `dridock start` there may continue that one. `gate-trial` on
+Arfy's account exists for this. Never point it at the harness project.
 
-- The run happens on **master, immediately**, with no other work merged in between. One
-  commit under test, not a pile.
-- The **branch is kept** until the run comes back green. Deleting it first is what makes
-  the next step impossible.
-- A failure is a **revert of the merge**, not a fix-forward. Fixing forward on master
-  means the tree nobody has installed successfully is the tree everyone now pulls.
+**If a branch merged before its gate ran.** The gate costs a two-variant build, so there will be a
+moment when merging first looks right. The terms (#119):
 
-The ordering is safe to vary *because* the merge is a fast-forward: master and the branch
-tip are the same commit, so the run is equally valid on either side of it. What changes
-is the blast radius and who is holding it — which is why the terms above are about
-containing a failure, not about the run itself.
+- The gate runs on the **version branch, immediately**, with no other work merged in between.
+- The **branch is kept** until it comes back green.
+- A failure is a **revert of the merge**, not a fix-forward. Fixing forward leaves everyone pulling
+  a tree nobody has installed.
 
 **`✅ setup complete` and "the change is live" are two facts, not one.** The install
 builds into cb-infra and installs the host binary. It does **not** put a baked change
@@ -541,14 +524,12 @@ that logic lives in the host binary, so it applies once the installed `dridock` 
 `DRIDOCK_FORCE_RESEED=1` remains the way to force the copy when the drift question comes
 back `image drift not checked`, which is what an unreadable image identity reports.
 
-Why only Alan's run counts: the build reads **Alan's** working tree, including files
+Why Alan's tree is checked at all: a build reads the working tree, including files
 git doesn't track and no diff shows. In #114, a mode-000 `.bun-build` file that the
 container's `bun build --compile` left in `dridock-ts/` was gitignored, so `git status`
 stayed clean through four merges. It failed `./install.sh` only on macOS, where
 listing a file's xattrs needs read permission (Linux doesn't), and only from Alan's
-tree. Arfy's clone had no stray, and the container's builds don't hit the macOS
-failure. #110–#112 each merged with "real `./install.sh` not verified" written in the
-merge note. That line was a disclosure; this gate makes it a step.
+tree: Arfy's clone had no stray. That is why Arfy's install alone doesn't replace Alan's.
 
 The incident's general lesson, which this gate exists to enforce: three real checks in
 a row each lacked the one property that caused the break. A `.dockerignore` pattern
@@ -562,7 +543,7 @@ as #110 did, without touching any of these files. `install.sh` now clears or nam
 unreadable files before it builds (`install_clear_unreadable`), and agents don't run
 builds with their working directory inside the shared checkout.
 
-**The record**, cited by issue and commit because branch names stop resolving once the
+**The record, from when Alan's run was the gate** (until #179), cited by issue and commit because branch names stop resolving once the
 branches are deleted (#103). **#114** `cd57925`: the gate's first use, and it held — Alan's
 run was on the branch tip and the merge followed it. **#117** `e21d369`: never gated, since
 it touched `.githooks/install.sh` and not the build path above; Alan's run there was a

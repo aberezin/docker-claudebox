@@ -92,8 +92,14 @@ red() { [ "$rc" -eq 1 ] && [[ "$out" == *"**FAIL**"*"$2"* ]] && ok "$1" || bad "
 # ── tree ──
 fixture; gate -- tree
 [ "$rc" -eq 0 ] && [[ "$out" == *"4 passed, 0 failed"* ]] && ok "tree: a clean checkout passes" || bad "clean tree (rc=$rc): $out"
-gate FAKE_OS=Linux -- tree
-[ "$rc" -eq 0 ] && [[ "$out" == *"not checkable from Linux"* ]] && ok "tree: from a container, it says what it can't see (#149)" || bad "scope note (rc=$rc): $out"
+# #179: a file whose mode says readable and whose read is refused, as a mount can
+# present one. The stub stands in for the refusal; `[ -r ]` would pass this file.
+fixture; echo x > "$fx/looks-fine"
+printf '%s\n' '#!/usr/bin/env bash' 'rc=0' 'for a; do case "$a" in */looks-fine) echo "head: $a: Permission denied" >&2; rc=1 ;; esac; done' 'exit $rc' > "$stub/head"
+chmod +x "$stub/head"; gate FAKE_OS=Linux -- tree
+[ -r "$fx/looks-fine" ] && red "tree: a file that looks readable and refuses the read (#179)" "looks-fine"
+fixture; echo x > "$fx/a file with spaces"; : > "$fx/empty"; gate -- tree
+[ "$rc" -eq 0 ] && ok "tree: an empty file and a name with spaces are read, not reported" || bad "odd names (rc=$rc): $out"
 echo changed >> "$fx/entrypoint.sh"; gate -- tree
 red "tree: a tracked file that differs from the commit" "entrypoint.sh"
 fixture; : > "$fx/dridock-ts/src/.x.bun-build"; gate -- tree
