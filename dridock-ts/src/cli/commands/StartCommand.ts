@@ -659,5 +659,6 @@ export function noLoginHint(binName: string): string {
   return `\ndridock: this project has no Claude login yet. Each project keeps its own, separate from your Mac's.\n`
     + `   Log in once:         ${binName} start   then type /login\n`
     + `   Without a terminal:  run '${binName} setup-token' once, and put the token it prints in\n`
-    + `                        .dridock/secrets.env as CLAUDE_CODE_OAUTH_TOKEN=<token>\n`;
+    + `                        .dridock/secrets.env as CLAUDE_CODE_OAUTH_TOKEN=<token>\n`
+    + `                        (then keep it private: chmod 600 .dridock/secrets.env)\n`;
 }

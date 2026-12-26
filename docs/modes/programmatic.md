@@ -33,7 +33,8 @@ what works from there (#181):
 - **Once, with a terminal:** `dridock start`, then type `/login`. It's stored with the project, so
   every later run, `-p` included, uses it.
 - **Without a terminal:** run `dridock setup-token` once on any machine with a browser, and put the
-  token it prints in `.dridock/secrets.env` as `CLAUDE_CODE_OAUTH_TOKEN=<token>`.
+  token it prints in `.dridock/secrets.env` as `CLAUDE_CODE_OAUTH_TOKEN=<token>`. Then run
+  `chmod 600 .dridock/secrets.env`, so other accounts on the machine can't read it.
 
 [Which kind of login does what](../design/git-and-api-auth.md#claude-code-auth-distinct-from-gitapi-auth-above).
 

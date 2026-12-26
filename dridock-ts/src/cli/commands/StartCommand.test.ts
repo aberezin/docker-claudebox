@@ -875,6 +875,7 @@ describe("StartCommand — no Claude login (#181)", () => {
     expect(r.err).toContain(HINT);
     expect(r.err).toContain("dridock start   then type /login");
     expect(r.err).toContain("dridock setup-token");
+    expect(r.err).toContain("chmod 600 .dridock/secrets.env");
     expect(r.out).not.toContain(HINT);   // stdout is the caller's JSON
   });
   test("also on a reused container", async () => expect((await failP({ reuse: true })).err).toContain(HINT));
