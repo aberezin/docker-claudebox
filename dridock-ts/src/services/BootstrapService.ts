@@ -145,7 +145,8 @@ export class BootstrapService {
     await this.warnIfSessionsWillBeOrphaned(root);
     const id = this.idGen();
     if (existing !== undefined && existing.trim() !== "") {
-      await this.deps.fs.writeTextAtomic(configPath, setTopLevelString(existing, "id", id), { mode: 0o644 });
+      const mode = (await this.deps.fs.statMode(configPath)) ?? 0o644;   // a private file stays private
+      await this.deps.fs.writeTextAtomic(configPath, setTopLevelString(existing, "id", id), { mode });
       return { id, how: "completed" };
     }
     const cpu = cbNumOr(await this.deps.machine.machineDefault("vm.default_cpu"), 4);

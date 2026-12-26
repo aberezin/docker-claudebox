@@ -424,6 +424,16 @@ describe("BootstrapCommand — #182: a config.yml written before bootstrap is ke
     expect(await read.vmSize("/repo/.dridock/config.yml", "disk")).toBe(20);
   });
 
+  test("a file kept private stays private", async () => {
+    const fs = new InMemoryFileSystem();
+    await fs.writeTextAtomic("/repo/.dridock/config.yml", SIZED, { mode: 0o600 });
+    const host = new StubHostCommandRunner();
+    host.seedCommand(`git -C '/repo' init -q`, 0, "");
+    expect(await new BootstrapCommand(host, async () => "").run(["--name", "repo", "intent"], makeCtx(fs).ctx)).toBe(0);
+    expect(await fs.readText("/repo/.dridock/config.yml")).toMatch(/^id: [a-f0-9]{8}\n/);
+    expect(await fs.statMode("/repo/.dridock/config.yml")).toBe(0o600);
+  });
+
   test("a file that isn't valid config keeps its text and still gets an id", async () => {
     const { cfg } = await bootstrapOver("cpu 2, please\n");
     expect(cfg).toMatch(/^id: [a-f0-9]{8}\ncpu 2, please\n$/);
