@@ -106,10 +106,12 @@ below runs against the exact commit that will be tagged, with the new version in
 3. **macOS (Arfy):** the sweep below, `bun test`, and `tsc --noEmit`, each rc read directly.
 
    **Put the Mac's own tools first**, before the sweep:
-   `export PATH="/usr/bin:/bin:/usr/sbin:/sbin:$PATH"`. Arfy's account has GNU
+   `p="$(bash gate.sh stock-path)" && export PATH="$p"`. Arfy's account has GNU
    tools ahead of Apple's, and the container has only GNU ones, so a test that needed GNU `stat`
    passed on both and failed on a stock Mac (#178). With this line the run answers for the Mac
-   everyone else has, `/bin/bash` 3.2 included.
+   everyone else has, `/bin/bash` 3.2 included. Apple's `git`, `make` and `python3` refuse to
+   run until Xcode's licence is accepted; `stock-path` then uses your `PATH`'s own and says so,
+   where a plain `export` turned 11 of 43 files red (#177).
    **Treat a red here as a bug until it's shown to be the environment**, not the reverse: the
    first run turned up four, two of them were first put down to the environment, and all four
    were bugs in the tests.

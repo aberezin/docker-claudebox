@@ -87,7 +87,8 @@ test_githooks_install() {
         _bad "installed copy differs from .githooks/pre-commit"
     fi
     # GNU stat, then a stock Mac's (#178). Both failing shows both errors below.
-    local mode; mode="$(stat -c %a "$d/.git/hooks/pre-commit" 2>&1)" || mode="$(stat -f %Lp "$d/.git/hooks/pre-commit" 2>&1)" || mode="unreadable ($mode)"
+    local mode bsd; mode="$(stat -c %a "$d/.git/hooks/pre-commit" 2>&1)" \
+        || { bsd="$(stat -f %Lp "$d/.git/hooks/pre-commit" 2>&1)" && mode="$bsd"; } || mode="unreadable ($mode; $bsd)"
     if [ "$mode" = "755" ]; then
         _ok "installed mode is 755 (git skips a non-executable hook in silence)"
     else

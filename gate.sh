@@ -3,6 +3,8 @@
 #
 #   bash gate.sh tree                     check this checkout for what breaks or
 #                                         pollutes a build and no diff shows
+#   bash gate.sh stock-path               print a PATH with this Mac's own tools
+#                                         first, for running the test sweep
 #   bash gate.sh install [--project DIR]  macOS: run ./install.sh with no keyboard,
 #                                         then check what it produced; with
 #                                         --project, also restart that project and
@@ -30,6 +32,54 @@ gate_sha256() {
 	if command -v sha256sum >/dev/null 2>&1; then sha256sum "$@"; else shasum -a 256 "$@"; fi
 }
 
+# Put the Mac's own tools first, whatever this account's PATH prefers: a run that
+# leans on Homebrew's or MacPorts' GNU tools says nothing about a stock Mac
+# (#178). docker, colima and bun aren't in these directories, so they still come
+# from the caller's PATH.
+#
+# Apple's git, make and python3 are stubs that refuse to run until Xcode's licence
+# is accepted, which takes sudo. When one refuses and the caller's PATH has a
+# working one, that one is used, and said. Otherwise it's in GATE_TOOLS_BROKEN,
+# as " name name ".
+GATE_TOOLS_NOTES=""
+GATE_TOOLS_BROKEN=" "
+gate_use_stock_tools() {
+	local caller="$PATH" t first alt d out shims="" dirs=()
+	PATH="${GATE_STOCK_PATH:-/usr/bin:/bin:/usr/sbin:/sbin}:$PATH"; export PATH; hash -r
+	IFS=: read -ra dirs <<< "$caller"
+	for t in git make python3; do
+		if ! first="$(command -v "$t")"; then
+			GATE_TOOLS_BROKEN="$GATE_TOOLS_BROKEN$t "
+			GATE_TOOLS_NOTES="$GATE_TOOLS_NOTES$t isn't installed"$'\n'
+			continue
+		fi
+		if out="$("$first" --version 2>&1 < /dev/null)"; then continue; fi
+		alt=""
+		for d in ${dirs[@]+"${dirs[@]}"}; do
+			if [ "$d/$t" != "$first" ] && [ -x "$d/$t" ] && "$d/$t" --version >/dev/null 2>&1 < /dev/null; then alt="$d/$t"; break; fi
+		done
+		if [ -n "$alt" ] && { [ -n "$shims" ] || shims="$(mktemp -d)"; } \
+			&& printf '#!/bin/sh\nexec "%s" "$@"\n' "$alt" > "$shims/$t" && chmod +x "$shims/$t"; then
+			GATE_TOOLS_NOTES="$GATE_TOOLS_NOTES$first won't run, so $alt is used instead. It said: ${out%%$'\n'*}"$'\n'
+		else
+			GATE_TOOLS_BROKEN="$GATE_TOOLS_BROKEN$t "
+			GATE_TOOLS_NOTES="$GATE_TOOLS_NOTES$first won't run, and there's no other $t on PATH. It said: ${out%%$'\n'*}"$'\n'
+		fi
+	done
+	if [ -n "$shims" ]; then PATH="$shims:$PATH"; hash -r; fi
+}
+
+# stdout is only the PATH, so it can be captured; everything else is on stderr.
+gate_stock_path() {
+	gate_use_stock_tools
+	if [ -n "$GATE_TOOLS_NOTES" ]; then printf '%s' "$GATE_TOOLS_NOTES" | sed 's/^/gate.sh: /' >&2; fi
+	if [ "$GATE_TOOLS_BROKEN" != " " ]; then
+		echo "gate.sh: no usable PATH: the sweep needs$GATE_TOOLS_BROKEN" >&2
+		return 1
+	fi
+	printf '%s\n' "$PATH"
+}
+
 # What the image takes straight from the checkout, read from the Dockerfile's
 # harness stage so a file added there is covered without editing this script:
 # one "<checkout path>|<image path>" per line. features/ is a directory.
@@ -52,7 +102,12 @@ gate_baked_map() {
 # ── tree ─────────────────────────────────────────────────────────────────────
 gate_tree() {
 	local out f bad srcs=() line
-	echo "**Checkout** \`$GATE_ROOT\` at \`$(git -C "$GATE_ROOT" rev-parse --short HEAD)\` ($(uname -s), $(id -un))"
+	if ! out="$(git -C "$GATE_ROOT" rev-parse --short HEAD 2>&1)"; then
+		echo "**Checkout** \`$GATE_ROOT\` ($(uname -s), $(id -un))"
+		gate_bad "$(command -v git || echo git) can't read this checkout:"; printf '%s\n' "$out" | gate_list  # swallow-ok: only names the tool in a failure already being reported
+		return
+	fi
+	echo "**Checkout** \`$GATE_ROOT\` at \`$out\` ($(uname -s), $(id -un))"
 
 	# Tracked files as committed: an install tests the commit only if they are.
 	if ! out="$(git -C "$GATE_ROOT" status --porcelain --untracked-files=no)"; then
@@ -172,15 +227,21 @@ gate_install() {
 		echo "gate.sh install: $project isn't a dridock project (no .dridock/config.yml)." >&2
 		return 2
 	fi
-	# The Mac's own tools first, whatever this account's PATH prefers: a run that
-	# leans on Homebrew's or MacPorts' GNU tools says nothing about a stock Mac
-	# (#178). docker, colima and bun aren't in these directories, so they still
-	# come from the caller's PATH.
+	# Printed before anything can fail: it's what explains a failure (#177).
 	local tool tools=""
-	PATH="${GATE_STOCK_PATH:-/usr/bin:/bin:/usr/sbin:/sbin}:$PATH"; export PATH; hash -r
-	for tool in bash stat sed find docker colima bun; do
+	gate_use_stock_tools
+	for tool in bash git stat sed find docker colima bun; do
 		tools="$tools $(command -v "$tool" || echo "$tool:MISSING")"  # swallow-ok: the miss is what gets reported
 	done
+	echo "**Tools**"
+	gate_note "used:$tools"
+	if [ -n "$GATE_TOOLS_NOTES" ]; then
+		while IFS= read -r line; do gate_note "$line"; done <<< "${GATE_TOOLS_NOTES%$'\n'}"
+	fi
+	case "$GATE_TOOLS_BROKEN" in
+		*" git "*) gate_bad "not installing: there is no git that runs, so the checkout can't be checked"; return ;;
+	esac
+	echo
 	gate_tree
 	if [ "$GATE_FAIL" -gt 0 ]; then
 		gate_bad "not installing: the checkout has the problems above"
@@ -189,8 +250,8 @@ gate_install() {
 	version="$(cat "$GATE_ROOT/VERSION")"
 	echo
 	echo "**Install** of $version on macOS $(sw_vers -productVersion), $(uname -m), as $(id -un)"
-	gate_note "tools used:$tools"
-	log="$(mktemp "${TMPDIR:-/tmp}/gate-install.XXXXXX")" || { gate_bad "mktemp failed"; return; }
+	log="${TMPDIR:-/tmp}"   # macOS's ends in a slash
+	log="$(mktemp "${log%/}/gate-install.XXXXXX")" || { gate_bad "mktemp failed"; return; }
 	echo "gate.sh: running ./install.sh; full output in $log" >&2
 	rc=0
 	# No keyboard: the SSH-key question reads end-of-file, which keeps the key.
@@ -263,8 +324,9 @@ gate_main() {
 	done
 	case "$mode" in
 		tree)    gate_tree ;;
+		stock-path) gate_stock_path; return ;;
 		install) gate_install "$project" || rc=$? ;;
-		*) echo "usage: bash gate.sh tree | install [--project DIR]" >&2; return 2 ;;
+		*) echo "usage: bash gate.sh tree | stock-path | install [--project DIR]" >&2; return 2 ;;
 	esac
 	[ "$rc" -eq 0 ] || return "$rc"
 	echo

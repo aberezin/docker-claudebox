@@ -132,8 +132,29 @@ fixture; gate -- install
 # #178: an account whose PATH puts other tools first must not decide the result.
 fixture; mkdir "$tmp/$n/gnu"; printf '%s\n' '#!/usr/bin/env bash' 'echo WRONG-TOOL; exit 1' > "$tmp/$n/gnu/sw_vers"; chmod +x "$tmp/$n/gnu/sw_vers"
 gate PATH="$tmp/$n/gnu:$stub:$PATH" -- install
-[ "$rc" -eq 0 ] && [[ "$out" != *WRONG-TOOL* && "$out" == *"tools used: "*"$stub/docker"* ]] \
+[ "$rc" -eq 0 ] && [[ "$out" != *WRONG-TOOL* && "$out" == *"- used: "*"$stub/docker"* ]] \
     && ok "install: the system's own tools win over the account's, and are listed (#178)" || bad "PATH order (rc=$rc): $out"
+
+# Apple's git refuses to run until Xcode's licence is accepted (Arfy's trial, #177).
+refusing() { local x; for x in "$@"; do printf '%s\n' '#!/usr/bin/env bash' 'echo "You have not agreed to the Xcode license agreements." >&2; exit 69' > "$stub/$x"; chmod +x "$stub/$x"; done; }
+fixture; refusing git; gate PATH="$stub:$PATH" -- install
+[ "$rc" -eq 0 ] && [[ "$out" == *"$stub/git won't run, so "*"/git is used instead. It said: You have not agreed"* ]] \
+    && ok "install: a git that won't run is replaced by one that does, and said" || bad "refusing git, another on PATH (rc=$rc): $out"
+fixture; refusing git; mkdir "$tmp/$n/min"
+local x; for x in bash env cat sed grep id dirname mktemp chmod; do ln -s "$(command -v "$x")" "$tmp/$n/min/$x"; done
+gate PATH="$stub:$tmp/$n/min" -- install
+red "install: with no git that runs, it stops and says why" "no git that runs"
+[[ "$out" == "**Tools**"*"no other git on PATH. It said: You have not agreed"*"**FAIL**"* && "$out" != *"at \`\`"* ]] && [ ! -s "$tmp/$n/calls" ] \
+    && ok "install: the tool list and the reason come before the failure" || bad "order: $out"
+gate PATH="$stub:$tmp/$n/min" -- stock-path
+[ "$rc" -eq 1 ] && [[ "$out" == *"no usable PATH"*git* ]] && ok "stock-path: fails when a tool the sweep needs won't run" || bad "stock-path broken (rc=$rc): $out"
+fixture; refusing git
+out="$(PATH="$PATH" GATE_STOCK_PATH="$stub" "$BASH" "$REPO/gate.sh" stock-path 2>/dev/null)"; rc=$?
+[ "$rc" -eq 0 ] && [ "$(printf '%s\n' "$out" | wc -l | tr -d ' ')" = 1 ] && PATH="$out" git --version >/dev/null 2>&1 \
+    && [ "$(PATH="$out" command -v docker)" = "$stub/docker" ] \
+    && ok "stock-path: prints one PATH, stock tools first, with a git that works" || bad "stock-path (rc=$rc): $out"
+fixture; gate -- tree; chmod -R u+w "$fx/.git"; mv "$fx/.git" "$fx/not-git"; gate GIT_CEILING_DIRECTORIES="$tmp" -- tree
+red "tree: a checkout git can't read is one named failure" "can't read this checkout"
 
 fixture; gate FAKE_OS=Linux -- install
 [ "$rc" -eq 2 ] && [[ "$out" == *"macOS only"* ]] && ok "install: refuses to run anywhere but macOS" || bad "linux (rc=$rc): $out"
