@@ -28,6 +28,16 @@ Format roughly follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [6.3.0] - 2026-12-25
+
+Not breaking. The ones you will notice: `dridock start` keeps a working VM address, and warns you,
+when your terminal can't reach the VM, which on macOS is usually the Local Network permission
+(#172); `./install.sh` says "setup complete" only when every step completed, and fails if one
+didn't (#169); and the bug-report link fills in every field (#170). The rest is the release gate
+and its tests.
+
+To upgrade: `./install.sh`, then in each project `dridock down && dridock start`.
+
 ### Changed
 
 - **The sweep-timing paragraph in `docs/versioning.md` is a standing range, not a tally (#168).**
