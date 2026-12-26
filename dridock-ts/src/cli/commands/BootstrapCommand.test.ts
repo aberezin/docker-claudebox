@@ -455,6 +455,23 @@ describe("BootstrapCommand — #182: a config.yml written before bootstrap is ke
   });
 });
 
+/** #183: bootstrap wrote disk: 60GiB while a config without the key got 100GiB. */
+describe("BootstrapCommand — #183: a generated config has the built-in sizes", () => {
+  test("cpu, memory and disk match a config.yml that leaves them out", async () => {
+    const fs = new InMemoryFileSystem();
+    fs.seed("/bare/config.yml", "id: abc\n");
+    const host = new StubHostCommandRunner();
+    host.seedCommand(`git -C '/repo' init -q`, 0, "");
+    expect(await new BootstrapCommand(host, async () => "").run(["--name", "repo", "intent"], makeCtx(fs).ctx)).toBe(0);
+    const read = new ProjectConfig(fs);
+    for (const field of ["cpu", "memory", "disk"] as const) {
+      expect([field, await read.vmSize("/repo/.dridock/config.yml", field)])
+        .toEqual([field, await read.vmSize("/bare/config.yml", field)]);
+    }
+    expect(await fs.readText("/repo/.dridock/config.yml")).toContain("  disk: 100GiB\n");
+  });
+});
+
 describe("BootstrapCommand — #42 facet 2: orphan-session warning on mint", () => {
   test("fresh bootstrap + sibling sessions exist under other id → stderr warning + list of orphaned dirs", async () => {
     const fs = new InMemoryFileSystem();

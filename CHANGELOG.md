@@ -28,6 +28,12 @@ Format roughly follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+- **A newly bootstrapped project gets the 100 GiB disk limit again (#183).** The TypeScript rewrite
+  brought back the old 60 GiB in the file `dridock bootstrap` writes, though the default had been
+  100 since 2.11.0. The disk only takes space as it fills. Existing projects keep the size in their
+  `.dridock/config.yml`.
+
 ## [6.3.3] - 2026-12-26
 
 Two fixes for setting up a new project, and releases no longer wait for Alan to test them.

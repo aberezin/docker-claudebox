@@ -19,7 +19,7 @@ for keeping that from happening and recovering when it does.
 ## The mental model (one disk, two tenants)
 
 ```
-project Colima VM  (cb-<id>, e.g. disk: 60GiB — sparse, grows on demand)
+project Colima VM  (cb-<id>, e.g. disk: 100GiB — sparse, grows on demand)
 └─ single overlay / guest filesystem  "/"
    ├─ /var/lib/docker   ← images + containers + BuildKit build cache  (grows with every build/pull)
    └─ /tmp              ← the Claude Code Bash tool's per-command scratch (/tmp/claude-501/<id>)
@@ -93,12 +93,13 @@ The per-project disk is set in `.dridock/config.yml`:
 vm:
   cpu: 4
   memory: 8GiB
-  disk: 60GiB      # default; raise for image-heavy projects
+  disk: 100GiB     # default; raise for image-heavy projects
 ```
 
-- Default is **60GiB**. The disk is **sparse** — a larger cap costs no Mac disk until
-  actually used, so a project that iterates on Next/Playwright images can safely bump
-  `disk: 100GiB` with little downside.
+- Default is **100GiB**. The disk is **sparse** — a larger cap costs no Mac disk until
+  actually used, so an image-heavy project can safely go higher. Projects bootstrapped with
+  dridock 4.0 to 6.3.3 may have `disk: 60GiB` written in their file (#183); it stays until you
+  change it.
 - **Growing the disk needs a VM recreate** — Colima sizes the disk at VM creation.
   Change `vm.disk`, then `dridock down` and start again (a bigger `disk:` on an
   existing VM is not applied live).
@@ -116,7 +117,7 @@ vm:
 
 Three or four frontend rebuilds plus a Playwright pull can burn **5–8 GB** of cache on
 top of the images — enough to crowd `/tmp` on a disk already carrying other workloads.
-Prune per iteration and this never approaches the 60 GiB cap.
+Prune per iteration and this never approaches the 100 GiB cap.
 
 ## Symptom → cause → fix
 
@@ -125,7 +126,7 @@ Prune per iteration and this never approaches the 60 GiB cap.
 | `ENOSPC: no space left on device, mkdir '/tmp/claude-501'` on **every** Bash call | Shared overlay full; Bash tool can't create its scratch dir | You can't shell out. Use the **Write-tool escape** (below) to report, then have the human run `docker system prune -af` / `dridock vm gc` on the Mac. Bash recovers once `/` has room. |
 | `df -h /` "Use%" in the 90s mid-session | Build cache / unused images accumulating | `docker builder prune -f`, then `docker image prune -af` |
 | Pruned inside the VM but `dridock vm usage` still shows it huge | Sparse host disk keeps its high-water mark until TRIM | `dridock vm gc` (fstrims running cb-* VMs) |
-| Disk fills fast on an image-heavy project even with pruning | 60 GiB too small for the workload | Raise `vm.disk` in `.dridock/config.yml`, `dridock down`, restart |
+| Disk fills fast on an image-heavy project even with pruning | `vm.disk` too small for the workload | Raise `vm.disk` in `.dridock/config.yml`, `dridock down`, restart |
 | `docker image prune` frees little though the disk is full | Build **cache** (not images) is the hog; `image prune` doesn't touch it | `docker builder prune -f` (or `docker system prune -f`) |
 
 ## Graceful ENOSPC & the out-of-band report path

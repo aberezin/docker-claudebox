@@ -215,7 +215,7 @@ id: 7f3ac9e2              # stable project identity (do NOT change) → colima p
 vm:
   cpu: 4
   memory: 8GiB
-  disk: 60GiB
+  disk: 100GiB
   autostop: false         # stop the VM when the harness container exits (restart is slow)
 network:
   hostname: cb-projectA   # optional /etc/hosts alias → the VM's current IP; blank = use raw IP
@@ -225,7 +225,7 @@ network:
 `.dridock/project.yml` ([project-config-split.md](project-config-split.md)).
 They are still read here for back-compat, with a stderr nudge, until 7.0.0.
 
-Defaults written into the sample: 4 CPU / 8 GiB / 60 GiB, `autostop: false`.
+Defaults written into the sample: 4 CPU / 8 GiB / 100 GiB, `autostop: false`.
 
 ### Per-project `.claude` (shared-nothing)
 
@@ -272,7 +272,7 @@ vm:
   hard_max: 5        # refuse to start a NEW VM beyond this many
   default_cpu: 4     # defaults stamped into a new project's config.yml
   default_memory: 8GiB
-  default_disk: 60GiB
+  default_disk: 100GiB
 data_root: ~/.config/dridock/projects   # where per-project .claude dirs live
 ```
 

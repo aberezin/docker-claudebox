@@ -119,7 +119,7 @@ export class ProjectConfig {
    * The VM sizing for this project, with per-level fallbacks:
    *   1. project's own config.yml under `vm:` (cpu/memory/disk)
    *   2. machine config `vm.default_*` (via `MachineConfig.vmDefault(field)`)
-   *   3. baked default (cpu=4, memory=8GiB, disk=60GiB)
+   *   3. baked default (cpu=4, memory=8GiB, disk=100GiB)
    * Bash values are numeric-strippable (`cb_num` reduces "8GiB" → 8) —
    * we return the same integer shape (GiB for memory/disk).
    */
@@ -322,8 +322,11 @@ function cbNumOr0(s: string): number {
   catch { return 0; }
 }
 
-/** Bash `cb_baked_default vm.<field>` (wrapper.sh:143-146). */
-function bakedVmDefault(field: "cpu" | "memory" | "disk"): string {
+/**
+ * The built-in VM sizes, and the only copy of them: a config.yml that leaves a
+ * size out and one bootstrap generates must agree (#183).
+ */
+export function bakedVmDefault(field: "cpu" | "memory" | "disk"): string {
   switch (field) {
     case "cpu":    return "4";
     case "memory": return "8GiB";
