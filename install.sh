@@ -113,14 +113,73 @@ if ! command -v colima &>/dev/null; then
 	exit 1
 fi
 
+# This fork builds the image LOCALLY and never pulls from a registry. It must be
+# run from a checkout of the repo (the Dockerfile and dridock-ts/ live next to it).
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-/dev/null}")" 2>/dev/null && pwd)"
+
+IMAGE_NAME="${DRIDOCK_IMAGE_NAME:-dridock}"
+
+if [ ! -f "$SCRIPT_DIR/Dockerfile" ]; then
+	echo "❌ Dockerfile not found in $SCRIPT_DIR."
+	echo "   This fork builds a local image and does not pull from Docker Hub —"
+	echo "   run install.sh from a checkout of the repo, not piped from curl."
+	exit 1
+fi
+
+if [ ! -d "$SCRIPT_DIR/dridock-ts" ]; then
+	echo "❌ dridock-ts/ not found in $SCRIPT_DIR — is this a valid dridock checkout?"
+	exit 1
+fi
+
 # Bun is required — the wrapper is now a bun-compiled TypeScript binary as of 4.0.0.
 # (Pre-4.0.0 shipped a bash `wrapper.sh` as the default and TS was opt-in via
 # DRIDOCK_INSTALL_TS=1. See CHANGELOG for 4.0.0 for the retirement + rollback path.)
-if ! command -v bun >/dev/null 2>&1; then
-	echo "❌ bun is not installed — required to build the dridock binary from source."
-	echo "   Install it (https://bun.sh — curl -fsSL https://bun.sh/install | bash) and re-run install.sh."
-	exit 1
-fi
+# >>> install_check_bun (#174) -- tests/test_bun_pin.sh runs this block
+# bun is the compiler, so its version is part of what gets installed. The pin is
+# dridock-ts/.bun-version, and the image build installs exactly that version.
+# On the host: older than the pin is fatal. Newer is allowed, because bun can't
+# be expected to stand still on someone's Mac, but it is said out loud, since
+# this binary then comes from a different compiler than the image's.
+install_check_bun() {
+	local pin_file="$1" pin have i p h
+	local -a pv hv
+	pin="$(cat "$pin_file")" || pin=""
+	if ! [[ "$pin" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+		echo "❌ $pin_file doesn't hold a bun version (read: '$pin')." >&2
+		return 1
+	fi
+	local get="curl -fsSL https://bun.sh/install | bash -s bun-v$pin"
+	if ! command -v bun >/dev/null 2>&1; then
+		echo "❌ bun is not installed — required to build the dridock binary from source." >&2
+		echo "   Install it ($get), open a new shell, and re-run install.sh." >&2
+		return 1
+	fi
+	have="$(bun --version)" || have=""
+	if ! [[ "$have" =~ ^[0-9]+\.[0-9]+\.[0-9]+ ]]; then
+		echo "❌ $(command -v bun) didn't report a version (got: '$have')." >&2
+		echo "   Reinstall it: $get" >&2
+		return 1
+	fi
+	echo "🥟 bun $have ($(command -v bun)); pinned: $pin"
+	IFS=. read -ra pv <<< "$pin"
+	IFS=. read -ra hv <<< "${have%%[-+]*}"
+	for i in 0 1 2; do
+		p=$((10#${pv[i]})); h=$((10#${hv[i]}))
+		if [ "$h" -lt "$p" ]; then
+			echo "❌ bun $have is older than the $pin this repo builds with (#174)." >&2
+			echo "   Update it: $get" >&2
+			echo "   If the version doesn't change, another bun comes first on your PATH: $(command -v bun)" >&2
+			return 1
+		elif [ "$h" -gt "$p" ]; then
+			echo "⚠️  bun $have is newer than the pinned $pin: continuing, but the image is built with $pin." >&2
+			echo "   To move the pin, edit dridock-ts/.bun-version and run the tests." >&2
+			return 0
+		fi
+	done
+	return 0
+}
+# <<< install_check_bun
+install_check_bun "$SCRIPT_DIR/dridock-ts/.bun-version" || exit 1
 
 echo "📁 Creating ~/.claude directory..."
 mkdir -p ~/.claude
@@ -164,24 +223,6 @@ else
 		install_problem "no SSH key was generated at $HOME/.ssh/claudebox/id_ed25519" \
 			"The closing text names that path as though it exists. git-over-SSH from the container needs it: generate it yourself and re-run, or ignore this if you only use HTTPS."
 	fi
-fi
-
-# This fork builds the image LOCALLY and never pulls from a registry. It must be
-# run from a checkout of the repo (the Dockerfile and dridock-ts/ live next to it).
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-/dev/null}")" 2>/dev/null && pwd)"
-
-IMAGE_NAME="${DRIDOCK_IMAGE_NAME:-dridock}"
-
-if [ ! -f "$SCRIPT_DIR/Dockerfile" ]; then
-	echo "❌ Dockerfile not found in $SCRIPT_DIR."
-	echo "   This fork builds a local image and does not pull from Docker Hub —"
-	echo "   run install.sh from a checkout of the repo, not piped from curl."
-	exit 1
-fi
-
-if [ ! -d "$SCRIPT_DIR/dridock-ts" ]; then
-	echo "❌ dridock-ts/ not found in $SCRIPT_DIR — is this a valid dridock checkout?"
-	exit 1
 fi
 
 # ── git hooks (#104) ─────────────────────────────────────────────────────────
@@ -569,7 +610,7 @@ fi
 # in "setup complete" with the previous version in place (#169, Bear).
 if [ "$_bin_rc" -ne 0 ]; then
 	echo "❌ could not install $BIN_NAME to $BIN_PATH (rc=$_bin_rc)." >&2
-	echo "   If an older $BIN_NAME is already there, it is still the one that runs — this install changed nothing." >&2
+	echo "   If an older $BIN_NAME is already there, it is still the one that runs. The images were rebuilt, so they may be newer than it." >&2
 	exit 1
 fi
 unset _bin_rc

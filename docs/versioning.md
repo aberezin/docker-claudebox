@@ -450,7 +450,7 @@ ended in `✅ setup complete`.** Running it before the merge is the preferred or
 the one to ask for; merging first is allowed on the terms below, which is why the rule
 is written against "done" rather than "merged". The build path is
 any of: `install.sh`, `Makefile`, `Dockerfile`, `.dockerignore`, and dridock-ts's build
-(`dridock-ts/package.json`, `bunfig.toml`, the lockfile). The reviewer's sign-off is
+(`dridock-ts/package.json`, `bunfig.toml`, the lockfile, `.bun-version`). The reviewer's sign-off is
 still required, but for these branches it isn't enough on its own.
 
 **The runtime is part of the gate, and it is decided by the SHELL, not the directory.**

@@ -41,7 +41,7 @@ touch "$tmp/ctx/top.bun-build" \
 mkdir -p "$tmp/ctx/dridock-ts/bin" "$tmp/ctx/dridock-ts/node_modules/typescript/bin" "$tmp/ctx/dridock-ts/src"
 touch "$tmp/ctx/dridock-ts/bin/dridock" "$tmp/ctx/dridock-ts/bin/dridock.map" \
       "$tmp/ctx/dridock-ts/node_modules/typescript/bin/tsc" \
-      "$tmp/ctx/dridock-ts/package.json" "$tmp/ctx/dridock-ts/bun.lock" \
+      "$tmp/ctx/dridock-ts/package.json" "$tmp/ctx/dridock-ts/bun.lock" "$tmp/ctx/dridock-ts/.bun-version" \
       "$tmp/ctx/dridock-ts/tsconfig.json" "$tmp/ctx/dridock-ts/src/main.ts"
 
 if ! docker build -q -o "type=local,dest=$tmp/out" "$tmp/ctx" >/dev/null 2>&1; then
@@ -75,7 +75,7 @@ else
         bad "host build outputs leaked into the context:$leaked"
     fi
     local f missing=""
-    for f in package.json bun.lock tsconfig.json src/main.ts; do
+    for f in package.json bun.lock .bun-version tsconfig.json src/main.ts; do
         [ -f "$tmp/out/ctx/dridock-ts/$f" ] || missing+=" $f"
     done
     [ -z "$missing" ] && ok "the files the dridock-ts-build stage COPYs are still included" \

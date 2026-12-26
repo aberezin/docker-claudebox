@@ -28,8 +28,22 @@ Format roughly follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- **The `bun` version is pinned (#174).** `bun` compiles the `dridock` binary, and nothing recorded
+  or checked which one did it: a macOS upgrade moved a Mac from 1.4.5 to 1.5.0 unnoticed, and the
+  image build installed whatever was newest that day. The pin is `dridock-ts/.bun-version`. The
+  image installs exactly that version and fails at that step if it can't. `./install.sh` prints the
+  `bun` it uses and stops if it's older than the pin, with the command to update it; a newer one is
+  allowed, with a warning, since your Mac's `bun` can move on its own.
+
 ### Fixed
 
+- **`test.sh` no longer counts an outcome it doesn't know as a pass (#171).** The runner's default
+  arm was the passing one, so a new outcome with no arm of its own would have read as coverage. It
+  now counts as a failure.
+- **A failed binary install no longer claims "this install changed nothing" (#169).** The images
+  are rebuilt before that step, so it now says they may be newer than the binary still in place.
 - **The Local Network warning now covers iTerm2's surviving shells (#175).** `dridock start`, `ip`
   and `net` said to switch the terminal app on, then quit and reopen it. iTerm2 keeps its shells
   running through a quit, and those stay blocked, so the advice could look like it hadn't worked.

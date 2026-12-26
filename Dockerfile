@@ -266,8 +266,22 @@ ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
     curl unzip ca-certificates \
     && rm -rf /var/lib/apt/lists/*
-# Install bun (used at build time only; not shipped in the final image).
-RUN curl -fsSL https://bun.sh/install | bash
+# Install bun (used at build time only; not shipped in the final image), at the
+# version pinned in dridock-ts/.bun-version, which install.sh checks the host
+# against (#174). It used to be whatever was newest that day. Same shape as the
+# claude CLI step above (#157): fetched to a file, bounded, checked by name.
+COPY dridock-ts/.bun-version /build/dridock-ts/.bun-version
+RUN set -e; \
+    pin="$(cat /build/dridock-ts/.bun-version)"; \
+    curl -fsSL --connect-timeout 30 --max-time 60 --retry 3 --retry-delay 5 --retry-max-time 180 \
+        -o /tmp/bun-install.sh https://bun.sh/install; \
+    _t=600; \
+    timeout "$_t" bash /tmp/bun-install.sh "bun-v$pin" || { rc=$?; \
+        [ "$rc" -eq 124 ] && echo "bun install didn't finish within ${_t}s: the download stalled (#174)" >&2; \
+        exit "$rc"; }; \
+    rm -f /tmp/bun-install.sh; \
+    got="$(/root/.bun/bin/bun --version)"; \
+    [ "$got" = "$pin" ] || { echo "bun install gave $got, not the pinned $pin (#174)" >&2; exit 1; }
 ENV PATH=/root/.bun/bin:$PATH
 # Copy only what each step reads, in two layers (#145). `bun install
 # --frozen-lockfile` needs package.json + bun.lock only, so it's cached across

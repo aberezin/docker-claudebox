@@ -122,7 +122,7 @@ unknown flags** (exit 0, no warning), so a stale pin accepts feature flags drido
 forwards and drops them. When you raise the pin, re-check the entrypoint's
 `--remote-control` capability probe.
 
-The installer must run from a checkout of the repo — it needs the `Dockerfile` and `dridock-ts/` (the wrapper source) beside it, and it will not pipe from `curl` since there is no registry image to fall back to. `install.sh` also requires [`bun`](https://bun.sh) to compile the wrapper to a single ~95 MB standalone binary.
+The installer must run from a checkout of the repo — it needs the `Dockerfile` and `dridock-ts/` (the wrapper source) beside it, and it will not pipe from `curl` since there is no registry image to fall back to. `install.sh` also requires [`bun`](https://bun.sh) to compile the wrapper to a single ~95 MB standalone binary, at the version in `dridock-ts/.bun-version` or newer.
 
 ### Manual setup
 
