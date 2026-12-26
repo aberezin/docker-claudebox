@@ -20,7 +20,8 @@ ok()  { echo "  ok   $1"; PASS=$((PASS + 1)); }
 bad() { echo "  FAIL: $1"; FAIL=$((FAIL + 1)); }
 echo "--- gate.sh: the release gate's checks (#177) ---"
 
-local tmp n=0 fx img stub proj home
+local tmp n=0 fx img stub proj home alt realgit
+realgit="$(command -v git)"
 tmp="$(mktemp -d)" && tmp="$(cd "$tmp" && pwd -P)" || { bad "mktemp failed"; return 1; }
 
 # A fresh fixture in its own directory: a committed repo, an "image" holding its
@@ -29,8 +30,8 @@ tmp="$(mktemp -d)" && tmp="$(cd "$tmp" && pwd -P)" || { bad "mktemp failed"; ret
 fixture() {
     n=$((n + 1))
     local d="$tmp/$n"
-    fx="$d/repo" img="$d/image" stub="$d/stub" proj="$d/proj" home="$d/home"
-    mkdir -p "$fx/features/go" "$fx/dridock-ts/src" "$stub" "$proj/.dridock" "$home/.local/bin" \
+    fx="$d/repo" img="$d/image" stub="$d/stub" proj="$d/proj" home="$d/home" alt="$d/alt"
+    mkdir -p "$alt" "$fx/features/go" "$fx/dridock-ts/src" "$stub" "$proj/.dridock" "$home/.local/bin" \
         "$img/opt/dridock" "$img/usr/local/bin" "$img/usr/local/lib/dridock/features/go"
     echo 9.9.9 > "$fx/VERSION"
     echo entry > "$fx/entrypoint.sh"; echo shim > "$fx/cb-host-shim"; echo on > "$fx/features/go/on.sh"
@@ -68,7 +69,10 @@ fixture() {
         # The image has sha256sum; a Mac running this stub may not.
         printf '%s\n' '#!/usr/bin/env bash' 'exec shasum -a 256 "$@"' > "$stub/sha256sum"
     fi
-    chmod +x "$stub"/* "$home/.local/bin/dridock"
+    # The three tools gate.sh tries out, so this machine's own never decide a case.
+    printf '#!/bin/sh\nexec "%s" "$@"\n' "$realgit" | tee "$stub/git" > "$alt/git"
+    printf '#!/bin/sh\n' | tee "$stub/make" > "$stub/python3"
+    chmod +x "$alt/git" "$stub"/* "$home/.local/bin/dridock"
     : > "$tmp/$n/calls"
 }
 commit_fx() { (cd "$fx" && git add -A && git -c user.name=t -c user.email=t@t commit -qm y); }
@@ -137,8 +141,8 @@ gate PATH="$tmp/$n/gnu:$stub:$PATH" -- install
 
 # Apple's git refuses to run until Xcode's licence is accepted (Arfy's trial, #177).
 refusing() { local x; for x in "$@"; do printf '%s\n' '#!/usr/bin/env bash' 'echo "You have not agreed to the Xcode license agreements." >&2; exit 69' > "$stub/$x"; chmod +x "$stub/$x"; done; }
-fixture; refusing git; gate PATH="$stub:$PATH" -- install
-[ "$rc" -eq 0 ] && [[ "$out" == *"$stub/git won't run, so "*"/git is used instead. It said: You have not agreed"* && "$out" != *"used: "*gate-shims*"won't run"* ]] \
+fixture; refusing git; gate PATH="$stub:$alt:$PATH" -- install
+[ "$rc" -eq 0 ] && [[ "$out" == *"used: "*" $alt/git "*"$stub/git won't run, so $alt/git is used instead. It said: You have not agreed"* ]] \
     && ok "install: a git that won't run is replaced by one that does, and said" || bad "refusing git, another on PATH (rc=$rc): $out"
 fixture; refusing git; mkdir "$tmp/$n/min"
 local x; for x in bash env cat sed grep id dirname mktemp chmod mkdir rm; do ln -s "$(command -v "$x")" "$tmp/$n/min/$x"; done
@@ -151,17 +155,20 @@ gate PATH="$stub:$tmp/$n/min" -- stock-path
 fixture; refusing git
 # Looked up in a fresh shell: this one may have hashed docker, and bash 3.2's
 # command -v then answers from the hash, whatever PATH says (Arfy, #177).
+local shims="$home/.cache/dridock/gate-shims"
 sp() { env -u XDG_CACHE_HOME PATH="$1" HOME="$home" GATE_STOCK_PATH="$stub" "$BASH" "$REPO/gate.sh" stock-path 2>/dev/null; }
-rc=0; out="$(sp "$PATH")" || rc=$?
+rc=0; out="$(sp "$alt:$PATH")" || rc=$?
 [ "$rc" -eq 0 ] && [ "$(printf '%s\n' "$out" | wc -l | tr -d ' ')" = 1 ] && env PATH="$out" bash -c 'git --version' >/dev/null 2>&1 \
     && [ "$(env PATH="$out" bash -c 'command -v docker')" = "$stub/docker" ] \
     && ok "stock-path: prints one PATH, stock tools first, with a git that works" || bad "stock-path (rc=$rc): $out"
-rc=0; out="$(sp "$out")" || rc=$?
-[ "$rc" -eq 0 ] && ! grep -q gate-shims "$home/.cache/dridock/gate-shims/git" && env PATH="$out" bash -c 'git --version' >/dev/null 2>&1 \
-    && ok "stock-path: run again on its own output, the git wrapper doesn't point at itself" || bad "stock-path twice (rc=$rc): $out"
-[ "$(ls "$home/.cache/dridock/gate-shims")" = git ] && ok "stock-path: one fixed directory, holding only what was needed" || bad "shims: $(ls "$home/.cache/dridock/gate-shims")"
-rm "$stub/git"; out="$(sp "$PATH")"
-[[ "$out" != *gate-shims* ]] && [ ! -e "$home/.cache/dridock/gate-shims/git" ] \
+# Its own earlier output, and another account's or cache's: neither may be wrapped again.
+mkdir -p "$tmp/$n/other/dridock/gate-shims"; cp "$alt/git" "$tmp/$n/other/dridock/gate-shims/git"
+rc=0; out="$(sp "$tmp/$n/other/dridock/gate-shims:$out")" || rc=$?
+[ "$rc" -eq 0 ] && grep -qF "exec \"$alt/git\"" "$shims/git" && [[ ":$out:" != *"/other/dridock/gate-shims:"* ]] \
+    && ok "stock-path: run again on its own output, it wraps the real git, not a wrapper" || bad "stock-path twice (rc=$rc): $(cat "$shims/git") $out"
+[ "$(ls "$shims")" = git ] && ok "stock-path: one fixed directory, holding only what was needed" || bad "shims: $(ls "$shims")"
+cp "$alt/git" "$stub/git"; out="$(sp "$out")"
+[[ ":$out:" != *":$shims:"* ]] && [ ! -e "$shims/git" ] \
     && ok "stock-path: once git runs again, its old wrapper is gone" || bad "stale shim: $out"
 fixture; gate -- tree; chmod -R u+w "$fx/.git"; mv "$fx/.git" "$fx/not-git"; gate GIT_CEILING_DIRECTORIES="$tmp" -- tree
 red "tree: a checkout git can't read is one named failure" "can't read this checkout"

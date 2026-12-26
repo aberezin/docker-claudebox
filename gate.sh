@@ -48,9 +48,15 @@ GATE_SHIMS="${XDG_CACHE_HOME:-$HOME/.cache}/dridock/gate-shims"
 GATE_TOOLS_NOTES=""
 GATE_TOOLS_BROKEN=" "
 gate_use_stock_tools() {
-	local caller="$PATH" t first alt d out used="" dirs=()
+	local caller="" t first alt d out used="" dirs=()
+	# Drop wrapper directories an earlier stock-path put on this PATH, whoever's
+	# they are: a wrapper must never be found again and wrapped (Arfy, #177).
+	IFS=: read -ra dirs <<< "$PATH"
+	for d in ${dirs[@]+"${dirs[@]}"}; do
+		case "$d" in */dridock/gate-shims) ;; *) caller="$caller${caller:+:}$d" ;; esac
+	done
 	for t in git make python3; do rm -f "${GATE_SHIMS:?}/$t"; done   # an earlier run's may not be needed now
-	PATH="${GATE_STOCK_PATH:-/usr/bin:/bin:/usr/sbin:/sbin}:$PATH"; export PATH; hash -r
+	PATH="${GATE_STOCK_PATH:-/usr/bin:/bin:/usr/sbin:/sbin}:$caller"; export PATH; hash -r
 	IFS=: read -ra dirs <<< "$caller"
 	for t in git make python3; do
 		if ! first="$(command -v "$t")"; then
@@ -61,7 +67,7 @@ gate_use_stock_tools() {
 		if out="$("$first" --version 2>&1 < /dev/null)"; then continue; fi
 		alt=""
 		for d in ${dirs[@]+"${dirs[@]}"}; do
-			if [ "$d" != "$GATE_SHIMS" ] && [ "$d/$t" != "$first" ] && [ -x "$d/$t" ] && "$d/$t" --version >/dev/null 2>&1 < /dev/null; then alt="$d/$t"; break; fi
+			if [ "$d/$t" != "$first" ] && [ -x "$d/$t" ] && "$d/$t" --version >/dev/null 2>&1 < /dev/null; then alt="$d/$t"; break; fi
 		done
 		if [ -n "$alt" ] && mkdir -p "$GATE_SHIMS" \
 			&& printf '#!/bin/sh\nexec "%s" "$@"\n' "$alt" > "$GATE_SHIMS/$t" && chmod +x "$GATE_SHIMS/$t"; then
