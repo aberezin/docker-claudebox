@@ -81,6 +81,10 @@ Format roughly follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **`tests/test_report_bug.sh` wrote to its caller's scope** (#170 review): `missing=` sat four
   lines above the `local missing=""` that later shadowed it, so it worked only because the read was
   adjacent to the write. It has its own name now, declared with the other locals.
+- **A false uid claim in `tests/test_install_tail_failures.sh`'s header (#169, corrected here).**
+  It said the suite runs as root in Bear's container; it runs as uid 1000 (Bear, #169 review). The
+  header explains why no failure in that suite is forced with `chmod`, and "a 000 file does not
+  stop root" was the wrong reason for a true rule.
 - **`dridock start` no longer replaces a good VM address with an empty one (#172).** When the VM
   was already running and the Mac couldn't reach it, `start` said nothing and saved an empty
   `DRIDOCK_VM_IP`, so the claudebot had no address to give you for its apps. It now keeps the

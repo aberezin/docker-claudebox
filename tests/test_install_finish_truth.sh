@@ -1,4 +1,8 @@
 #!/usr/bin/env bash
+# ok() always returns 0, so `[ … ] && ok … || bad …` can't take both arms.
+# The single-quoted strings are literal: grep patterns and stub source, never
+# anything this file wants expanded.
+# shellcheck disable=SC2015,SC2016
 # #169 — "✅ setup complete" must not print when a post-build step didn't happen.
 #
 # install.sh used to announce six things it had not necessarily done: host-agent.py

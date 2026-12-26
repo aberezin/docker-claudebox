@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # ok() always returns 0, so `[ … ] && ok … || bad …` can't take both arms.
-# shellcheck disable=SC2015
+# The single-quoted strings are literal: grep patterns and stub source, never
+# anything this file wants expanded.
+# shellcheck disable=SC2015,SC2016
 # #169 — run install.sh's REAL post-build tail and make each step fail.
 #
 # The companion test (tests/test_install_finish_truth.sh) checks the verdict
@@ -17,9 +19,10 @@
 #
 # Every failure is forced by FILESYSTEM SHAPE (a file where a dir must be, a dir
 # where a file must be, a non-empty dir passed to `rm -f`) or by a stub, never by
-# chmod: this suite runs as root in Bear's container and as a normal user on
-# Arfy's Mac, and a 000 file does not stop root (#149 -- assert what the harness
-# controls, not what the environment happens to allow).
+# chmod: the uid differs by side -- 1000 in Bear's container, a normal user on
+# Arfy's Mac, root for anyone who runs it that way -- and a 000 file stops some
+# of those and not others (#149 -- assert what the harness controls, not what the
+# environment happens to allow).
 
 _ITF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
