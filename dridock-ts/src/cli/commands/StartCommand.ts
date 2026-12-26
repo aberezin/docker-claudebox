@@ -458,7 +458,16 @@ mode (-p) they are validated against an allowlist first.
 
     // ── mode dispatch ─────────────────────────────────────────────────
     const labels = [{ key: WORKSPACE_LABEL, value: project.root }, { key: ID_LABEL, value: id }];
-    if (isProg) return await this.runProgrammatic(nameFor("programmatic"), labels, validated!, id, ctx, runtime, ctxDocker, dataDir, baseEnv, mountPassthrough.mountAdditions, sidecars, tmpfsSpec, dotMount);
+    if (isProg) {
+      const rc = await this.runProgrammatic(nameFor("programmatic"), labels, validated!, id, ctx, runtime, ctxDocker, dataDir, baseEnv, mountPassthrough.mountAdditions, sidecars, tmpfsSpec, dotMount);
+      // #181: claude's own advice here is "Please run /login", which a -p run
+      // has nowhere to type. Said after the failure, and only when there is
+      // nothing to log in with, so another failure is never blamed on this.
+      if (rc !== 0 && await auth.hasNoClaudeLogin(`${project.dotDir}/secrets.env`)) {
+        ctx.stderr.write(noLoginHint(ctx.binName));
+      }
+      return rc;
+    }
     // (#17) --remote-control against an image whose claude CLI predates
     // the flag: claude ignores unknown flags silently (exit 0), so the
     // session starts, looks healthy, RC never activates, no signal ever
@@ -643,4 +652,13 @@ export interface StartDeps {
   readonly hostGit: HostGit;
   readonly probe: ProcessProbe;
   readonly keepAwake: KeepAwake;
+}
+
+/** #181: what to do about a project with no Claude login, after a failed -p run. */
+export function noLoginHint(binName: string): string {
+  return `\ndridock: this project has no Claude login yet. Each project keeps its own, separate from your Mac's.\n`
+    + `   Log in once:         ${binName} start   then type /login\n`
+    + `   Without a terminal:  run '${binName} setup-token' once, and put the token it prints in\n`
+    + `                        .dridock/secrets.env as CLAUDE_CODE_OAUTH_TOKEN=<token>\n`
+    + `                        (then keep it private: chmod 600 .dridock/secrets.env)\n`;
 }

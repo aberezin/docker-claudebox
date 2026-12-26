@@ -48,6 +48,22 @@ export class AuthSecretsProvisioner {
   }
 
   /**
+   * True when nothing this run gives the container could log Claude in (#181):
+   * no stored login in the project's data dir, no token forwarded from the
+   * Mac's environment, and none in secrets.env or a DRIDOCK_ENV_* forward. Any
+   * ANTHROPIC_* / CLAUDE_CODE_* value counts as a possible credential (Bedrock,
+   * Vertex, a gateway), so this errs towards "there may be one".
+   */
+  async hasNoClaudeLogin(secretsSrcPath: string): Promise<boolean> {
+    if (await this.fs.exists(`${this.dataDir}/.credentials.json`)) return false;
+    if (!truthy(this.env["DRIDOCK_NO_API_KEY"]) && this.env["ANTHROPIC_API_KEY"]) return false;
+    if (!truthy(this.env["DRIDOCK_NO_OAUTH_TOKEN"]) && this.env["CLAUDE_CODE_OAUTH_TOKEN"]) return false;
+    if (Object.entries(this.env).some(([k, v]) => /^DRIDOCK_ENV_(ANTHROPIC_|CLAUDE_CODE_)/.test(k) && v)) return false;
+    const secrets = (await this.fs.readTextOrUndefined(secretsSrcPath)) ?? "";
+    return !/^(ANTHROPIC_|CLAUDE_CODE_)\w*=./m.test(secrets);
+  }
+
+  /**
    * Copy the project's `.dridock/secrets.env` (or legacy
    * `.claudebox/secrets.env`) into every role's `-secrets` sidecar. No-op
    * when the source file doesn't exist. Ports wrapper.sh:2977-2987.

@@ -24,6 +24,20 @@ dridock "extract the author and title" --output-format json \
 
 `--continue` is applied automatically so successive programmatic runs in the same workspace share conversation context. Use `--no-continue` to start fresh or `--resume <session_id>` to continue a specific conversation.
 
+## A new project needs its own login
+
+Each project keeps its own Claude login, separate from your Mac's and from other projects'. In a
+project without one, `-p` fails with Claude's `Not logged in · Please run /login`, and dridock adds
+what works from there (#181):
+
+- **Once, with a terminal:** `dridock start`, then type `/login`. It's stored with the project, so
+  every later run, `-p` included, uses it.
+- **Without a terminal:** run `dridock setup-token` once on any machine with a browser, and put the
+  token it prints in `.dridock/secrets.env` as `CLAUDE_CODE_OAUTH_TOKEN=<token>`. Then run
+  `chmod 600 .dridock/secrets.env`, so other accounts on the machine can't read it.
+
+[Which kind of login does what](../design/git-and-api-auth.md#claude-code-auth-distinct-from-gitapi-auth-above).
+
 ## Model Selection
 
 | Alias        | Model                                | Best for                                               |
