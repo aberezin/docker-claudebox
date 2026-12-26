@@ -28,6 +28,12 @@ Format roughly follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [6.3.3] - 2026-12-26
+
+Two fixes for setting up a new project, and releases no longer wait for Alan to test them.
+
+To upgrade: `./install.sh`, then in each project `dridock down && dridock start`.
+
 ### Changed
 - **Releases no longer wait for Alan to install (#179).** Arfy's `gate.sh install --project` and
   Bear's `gate.sh tree` on Alan's checkout are the install gate; Alan installs after the release.
@@ -39,7 +45,8 @@ Format roughly follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **`dridock bootstrap` keeps a `.dridock/config.yml` you wrote beforehand (#182).** It used to
   replace the file with the defaults and print the same line as for a new one, so a VM sized down
   on purpose came up at 4 CPUs and 8 GiB. Now it only sets the `id`, and says it kept the rest.
-  A `config.yml` that exists but can't be read is refused instead of replaced.
+  The file's permissions are kept too. A `config.yml` that exists but can't be read is refused
+  instead of replaced.
 - **A failed `-p` in a project with no Claude login now says how to log in (#181).** Claude's own
   message is "Please run /login", which a `-p` run has nowhere to type.
 
