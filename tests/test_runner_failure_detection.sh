@@ -105,6 +105,23 @@ grep -q 'passed, \$FAILED failed, \$SKIPPED skipped' "$REPO/test.sh" \
     && ok "the results line reports the skip count" || bad "the results line has no skip column"
 grep -q 'asserted nothing:\$SKIPPED_NAMES' "$REPO/test.sh" \
     && ok "skipped tests are named, not just counted" || bad "a skip count with no names says nothing actionable"
+# An outcome the runner has no arm for must never read as coverage: run the real
+# case block with a _test_outcome that invents a fourth state, and with "pass"
+# as the control that the block still counts one.
+local arms="$tmp/arms.sh"
+sed -n '/^    case "\$(_test_outcome /,/^    esac/p' "$REPO/test.sh" > "$arms"
+count_for() (   # $1 = the outcome to feed it; echoes PASSED/FAILED/SKIPPED
+    OUTCOME="$1"
+    _test_outcome() { echo "$OUTCOME"; }
+    # shellcheck disable=SC2030,SC2034  # read by the sourced case block
+    PASSED=0 FAILED=0 SKIPPED=0 SKIPPED_NAMES="" t=x rc_first=0 log_file=/dev/null
+    # shellcheck disable=SC1090
+    . "$arms" >/dev/null
+    echo "$PASSED/$FAILED/$SKIPPED"
+)
+[ "$(count_for pass)" = 1/0/0 ] && ok "the runner counts a pass as a pass" || bad "pass counted as $(count_for pass)"
+[ "$(count_for newstate)" = 0/1/0 ] && ok "an outcome with no arm counts as FAILED, never as a pass" \
+    || bad "an unknown outcome counted as $(count_for newstate) (passed/failed/skipped)"
 
 # ── the regression this replaces: the old pattern missed the common form ────
 grep -qE '\^\[\[:space:\]\]\*FAIL\[: \]' "$REPO/test.sh" \

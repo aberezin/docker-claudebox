@@ -119,8 +119,12 @@ for t in "${TESTS_TO_RUN[@]}"; do
             SKIPPED_NAMES="$SKIPPED_NAMES $t"
             echo "  ^^ counted SKIPPED: returned 0 without asserting anything — this test verified NOTHING"
             ;;
-        *)
+        pass)
             PASSED=$((PASSED + 1))
+            ;;
+        *)  # an outcome nobody added an arm for is never coverage (#171)
+            FAILED=$((FAILED + 1))
+            echo "  ^^ counted FAILED: _test_outcome returned a value the runner doesn't know"
             ;;
     esac
     test_teardown
