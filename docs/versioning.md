@@ -86,7 +86,7 @@ below runs against the exact commit that will be tagged, with the new version in
 **2. The gate**, all against that tip:
 1. **Install ([the install gate](#the-install-gate)):** both halves on the tip, each posted whole
    on the release issue.
-   - **Arfy, macOS:** `bash gate.sh install --project ~/Development/gate-trial`. It installs,
+   - **Arfy, macOS:** `bash gate.sh install --project DIR`, with a throwaway project. It installs,
      checks **both variants** in cb-infra against the checkout (#111: a minimal image once sat
      ten releases behind a fresh full one), restarts that project and checks what it runs.
    - **Bear:** `bash gate.sh tree` on **Alan's checkout**, at the tip.
@@ -464,7 +464,7 @@ Both print their evidence as one block, which goes on the issue whole:
 
 | Half | Who | Command | What it answers |
 |---|---|---|---|
-| Install | Arfy, macOS | `bash gate.sh install --project ~/Development/gate-trial` | Does this commit install on macOS, are both images built from it, and does a restarted project run it? |
+| Install | Arfy, macOS | `bash gate.sh install --project DIR`, a throwaway project | Does this commit install on macOS, are both images built from it, and does a restarted project run it? |
 | Tree | Bear, in the container | `bash gate.sh tree` on Alan's checkout | Does Alan's own tree hold anything that would break or pollute a build, and that no diff shows? |
 
 **When it runs.** A branch that touches the build path needs both halves **before it merges into
@@ -481,8 +481,8 @@ anywhere else, and its block names the account, the macOS version and the checko
 
 **Why the tree half can run from a container.** Alan's checkout is mounted there, and it's the Mac
 that decides whether a read succeeds: a mode-000 file on the mount is refused even to the
-container's root. So `gate.sh tree` reads a byte of every file and never asks `[ -r ]`, which can
-be answered from the modes and owners the mount presents (#179).
+container's root. So `gate.sh tree` reads a byte of every file and never asks `[ -r ]`: for the same
+refused file, that said readable from one container and not from the next, seconds apart (#179).
 
 **What a green doesn't cover:**
 - **Another Mac.** Arfy's and Alan's accounts are on the same one. When both ran this on 6.3.2 the
@@ -498,8 +498,8 @@ be answered from the modes and owners the mount presents (#179).
   that depends on one of those gets a hands-on check instead.
 
 **The project it restarts** should be one whose conversation nobody needs: the gate sends one
-prompt in a new session, and the next `dridock start` there may continue that one. `gate-trial` on
-Arfy's account exists for this. Never point it at the harness project.
+prompt in a new session, and the next `dridock start` there may continue that one. Arfy's account
+keeps a throwaway project for this (`~/Development/gate-trial` as of 2026-12-26). Never point it at the harness project.
 
 **If a branch merged before its gate ran.** The gate costs a two-variant build, so there will be a
 moment when merging first looks right. The terms (#119):
