@@ -28,6 +28,13 @@ Format roughly follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [6.3.2] - 2026-12-26
+
+Nothing changes in how dridock works. This release is about testing dridock itself: a script that
+runs the release checks with nobody at the keyboard, and tests that work on a stock Mac.
+
+To upgrade: `./install.sh`, then in each project `dridock down && dridock start`.
+
 ### Added
 
 - **`gate.sh`: the release gate, scripted (#177).** For working on dridock itself, not for using
