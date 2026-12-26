@@ -54,8 +54,13 @@ local out v
 out="$(check 1.5.0 1.5.0)"
 [[ "$out" == *"RC:0"* && "$out" == *"bun 1.5.0"* && "$out" != *"⚠️"* ]] \
     && ok "the pinned version passes, and is printed for the gate record" || bad "exact match: $out"
-# Compared as numbers: as text, 1.10.0 sorts before 1.9.0.
-for v in "1.5.0 1.4.5" "1.5.0 0.9.9" "1.5.2 1.5.1" "1.10.0 1.9.9" "2.0.0 1.99.99"; do
+out="$(check 1.5.0 1.5.0+9749a871a)"
+[[ "$out" == *"RC:0"* && "$out" != *"⚠️"* ]] \
+    && ok "the pinned version with a build hash is still the pinned version" || bad "build metadata: $out"
+# Compared as numbers: as text, 1.10.0 sorts before 1.9.0. A prerelease OF the
+# pin comes before it, so it's older too (Arfy, #174 review).
+for v in "1.5.0 1.4.5" "1.5.0 0.9.9" "1.5.2 1.5.1" "1.10.0 1.9.9" "2.0.0 1.99.99" \
+         "1.5.0 1.5.0-canary.1" "1.5.0 1.5.0-canary.1+abc"; do
     out="$(check "${v% *}" "${v#* }")"
     [[ "$out" == *"RC:1"* && "$out" == *"older than"* && "$out" == *"bun-v${v% *}"* ]] \
         && ok "pin ${v% *}, bun ${v#* }: stops, with the command that installs the pin" || bad "older ($v): $out"

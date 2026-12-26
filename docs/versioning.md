@@ -134,9 +134,9 @@ below runs against the exact commit that will be tagged, with the new version in
    finished.)
 
    **`shellcheck` differs by side, so a clean run on one does not cover the other.** The
-   container has 0.9.0 and Arfy's Mac has 0.12.0, and 0.9.0 has three times now flagged
-   something 0.12.0 passes (SC2120 on a no-op `||`, SC2320 on reading `$?` after a compound
-   command). A branch whose shell changes are checked on only one side is checked on only
+   container has 0.9.0 and Arfy's Mac has 0.12.0, and each has checks the other
+   lacks: 0.9.0 has flagged SC2120 on a no-op `||` and SC2320 on reading `$?` after a compound
+   command, which 0.12.0 passes, and only 0.12.0 has SC2329, a function never invoked (#174). A branch whose shell changes are checked on only one side is checked on only
    one side — say which in the report (#171).
 
    **Read the runner's rc, not your filter of its output.** `bash test.sh <name>` with a

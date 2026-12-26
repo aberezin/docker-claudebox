@@ -163,7 +163,11 @@ install_check_bun() {
 	echo "🥟 bun $have ($(command -v bun)); pinned: $pin"
 	IFS=. read -ra pv <<< "$pin"
 	IFS=. read -ra hv <<< "${have%%[-+]*}"
-	for i in 0 1 2; do
+	# Same numbers but a prerelease ("1.5.0-canary.1"): it comes BEFORE the pinned
+	# release, so the fourth field ranks it older. "+build" alone is not one.
+	pv[3]=1; hv[3]=1
+	case "${have%%+*}" in *-*) hv[3]=0 ;; esac
+	for i in 0 1 2 3; do
 		p=$((10#${pv[i]})); h=$((10#${hv[i]}))
 		if [ "$h" -lt "$p" ]; then
 			echo "❌ bun $have is older than the $pin this repo builds with (#174)." >&2

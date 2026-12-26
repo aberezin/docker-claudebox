@@ -18,8 +18,8 @@ export function vmUnreachableLines(profile: string, address: string, platform: s
   if (platform === "darwin") {
     lines.push(
       "   Most likely macOS is blocking this terminal app: System Settings > Privacy & Security >",
-      "   Local Network, switch the app on, then quit and reopen it. (Apple's Terminal is always allowed.)",
-      "   In iTerm2, close its open windows too: their shells survive a quit and stay blocked.",
+      "   Local Network, switch the app on. Then close its open windows, quit it and reopen it: in iTerm2,",
+      "   shells in windows left open survive a quit and stay blocked. (Apple's Terminal is always allowed.)",
     );
   }
   return lines;

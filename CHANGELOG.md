@@ -34,7 +34,7 @@ Format roughly follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   or checked which one did it: a macOS upgrade moved a Mac from 1.4.5 to 1.5.0 unnoticed, and the
   image build installed whatever was newest that day. The pin is `dridock-ts/.bun-version`. The
   image installs exactly that version and fails at that step if it can't. `./install.sh` prints the
-  `bun` it uses and stops if it's older than the pin, with the command to update it; a newer one is
+  `bun` it uses and stops if it's older than the pin (a prerelease of the pin counts as older), with the command to update it; a newer one is
   allowed, with a warning, since your Mac's `bun` can move on its own.
 
 ### Fixed
@@ -47,7 +47,7 @@ Format roughly follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **The Local Network warning now covers iTerm2's surviving shells (#175).** `dridock start`, `ip`
   and `net` said to switch the terminal app on, then quit and reopen it. iTerm2 keeps its shells
   running through a quit, and those stay blocked, so the advice could look like it hadn't worked.
-  The warning now says to close the open windows too.
+  The warning now says to close the open windows first.
 
 ## [6.3.0] - 2026-12-25
 

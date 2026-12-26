@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # ok() always returns 0, so `[ … ] && ok … || bad …` can't take both arms.
-# shellcheck disable=SC2015
+# The single-quoted strings are literal patterns; _test_outcome is stubbed for
+# test.sh's own case block, which shellcheck can't see calling it (SC2317 in 0.9.0, SC2329 in 0.12.0).
+# shellcheck disable=SC2015,SC2016,SC2317,SC2329
 # #144: test.sh counts a test as failed when it prints a FAIL line, whichever
 # form the file uses.
 #

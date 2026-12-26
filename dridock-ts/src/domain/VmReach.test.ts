@@ -13,10 +13,12 @@ describe("vmUnreachableLines (#172)", () => {
     expect(t).toContain("Local Network");
     expect(t).not.toContain("try again");
     // Quitting iTerm2 isn't enough: its shells outlive the app (#175).
-    expect(t).toMatch(/In iTerm2, close its open windows too/);
+    expect(t).toMatch(/close its open windows, quit it and reopen it: in iTerm2/);
   });
   test("off macOS the setting doesn't exist, so it isn't mentioned", () => {
-    expect(vmUnreachableLines("cb-abc", "192.168.64.17", "linux").join("\n")).not.toContain("Local Network");
+    const t = vmUnreachableLines("cb-abc", "192.168.64.17", "linux").join("\n");
+    expect(t).not.toContain("Local Network");
+    expect(t).not.toContain("iTerm2");
   });
 });
 
