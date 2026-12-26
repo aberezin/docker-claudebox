@@ -28,11 +28,17 @@ Format roughly follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [6.3.4] - 2026-12-26
+
+One fix: newly bootstrapped projects get the disk size they were meant to.
+
+To upgrade: `./install.sh`, then in each project `dridock down && dridock start`.
+
 ### Fixed
 - **A newly bootstrapped project gets the 100 GiB disk limit again (#183).** The TypeScript rewrite
   brought back the old 60 GiB in the file `dridock bootstrap` writes, though the default had been
   100 since 2.11.0. The disk only takes space as it fills. Existing projects keep the size in their
-  `.dridock/config.yml`.
+  `.dridock/config.yml`; to grow one, raise `vm.disk` there, then `dridock down && dridock start`.
 
 ## [6.3.3] - 2026-12-26
 
