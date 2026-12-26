@@ -54,9 +54,12 @@ local out v
 out="$(check 1.5.0 1.5.0)"
 [[ "$out" == *"RC:0"* && "$out" == *"bun 1.5.0"* && "$out" != *"⚠️"* ]] \
     && ok "the pinned version passes, and is printed for the gate record" || bad "exact match: $out"
-out="$(check 1.5.0 1.5.0+9749a871a)"
-[[ "$out" == *"RC:0"* && "$out" != *"⚠️"* ]] \
-    && ok "the pinned version with a build hash is still the pinned version" || bad "build metadata: $out"
+# A dash inside the build metadata doesn't make it a prerelease (Arfy, #174 review).
+for v in 1.5.0+9749a871a 1.5.0+20261225-g9749a87; do
+    out="$(check 1.5.0 "$v")"
+    [[ "$out" == *"RC:0"* && "$out" != *"⚠️"* ]] \
+        && ok "the pinned version with build metadata ($v) is still the pinned version" || bad "build metadata ($v): $out"
+done
 # Compared as numbers: as text, 1.10.0 sorts before 1.9.0. A prerelease OF the
 # pin comes before it, so it's older too (Arfy, #174 review).
 for v in "1.5.0 1.4.5" "1.5.0 0.9.9" "1.5.2 1.5.1" "1.10.0 1.9.9" "2.0.0 1.99.99" \
