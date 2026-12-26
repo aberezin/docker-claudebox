@@ -855,3 +855,48 @@ describe("StartCommand — image drift (#126)", () => {
     expect(stderr.text()).not.toContain("older image");
   });
 });
+
+/* ── #181: a failed -p in a project with no login says how to log in ──────── */
+describe("StartCommand — no Claude login (#181)", () => {
+  const DATA = "/home/alan/.config/dridock/projects/abc/dot/.claude";
+  async function failP(o: { env?: Record<string, string>; files?: Record<string, string>; rc?: number; reuse?: boolean } = {}): Promise<{ rc: number; err: string; out: string }> {
+    const { runtime, cmd, fs } = seedProjectVmRunning();
+    for (const [p, c] of Object.entries(o.files ?? {})) fs.seed(p, c);
+    if (o.reuse === true) runtime.seedPs("claude-p-abc_prog", { name: "claude-p-abc_prog", status: "Exited (1) 3m", image: "dridock:latest" });
+    runtime.nextRc.set(`${o.reuse === true ? "start" : "run"}:claude-p-abc_prog`, o.rc ?? 1);
+    const { ctx, stderr, stdout } = makeCtx(fs, { env: o.env ?? {} });
+    return { rc: await cmd.run(["-p", "hi"], ctx), err: stderr.text(), out: stdout.text() };
+  }
+  const HINT = "this project has no Claude login yet";
+
+  test("nothing to log in with → claude's rc is kept, and stderr says what works", async () => {
+    const r = await failP({ rc: 1 });
+    expect(r.rc).toBe(1);
+    expect(r.err).toContain(HINT);
+    expect(r.err).toContain("dridock start   then type /login");
+    expect(r.err).toContain("dridock setup-token");
+    expect(r.out).not.toContain(HINT);   // stdout is the caller's JSON
+  });
+  test("also on a reused container", async () => expect((await failP({ reuse: true })).err).toContain(HINT));
+  test("a run that worked says nothing", async () => expect((await failP({ rc: 0 })).err).not.toContain(HINT));
+  test("a token the user opted out of forwarding doesn't count as a login", async () =>
+    expect((await failP({ env: { CLAUDE_CODE_OAUTH_TOKEN: "t", DRIDOCK_NO_OAUTH_TOKEN: "1" } })).err).toContain(HINT));
+  test("an empty value in secrets.env, or an unrelated secret, doesn't count either", async () =>
+    expect((await failP({ files: { "/p/.dridock/secrets.env": "CLAUDE_CODE_OAUTH_TOKEN=\nGH_TOKEN=x\n" } })).err).toContain(HINT));
+
+  // With any possible credential the failure is something else: don't blame the login.
+  const possible: [string, Parameters<typeof failP>[0]][] = [
+    ["a stored login", { files: { [`${DATA}/.credentials.json`]: "{}" } }],
+    ["an API key in the environment", { env: { ANTHROPIC_API_KEY: "k" } }],
+    ["a setup-token in the environment", { env: { CLAUDE_CODE_OAUTH_TOKEN: "t" } }],
+    ["a token in secrets.env", { files: { "/p/.dridock/secrets.env": "GH_TOKEN=x\nCLAUDE_CODE_OAUTH_TOKEN=t\n" } }],
+    ["a forwarded provider setting", { env: { DRIDOCK_ENV_CLAUDE_CODE_USE_BEDROCK: "1" } }],
+  ];
+  for (const [name, o] of possible) {
+    test(`${name} → no hint`, async () => {
+      const r = await failP(o);
+      expect(r.rc).toBe(1);
+      expect(r.err).not.toContain(HINT);
+    });
+  }
+});

@@ -40,6 +40,8 @@ Format roughly follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   replace the file with the defaults and print the same line as for a new one, so a VM sized down
   on purpose came up at 4 CPUs and 8 GiB. Now it only sets the `id`, and says it kept the rest.
   A `config.yml` that exists but can't be read is refused instead of replaced.
+- **A failed `-p` in a project with no Claude login now says how to log in (#181).** Claude's own
+  message is "Please run /login", which a `-p` run has nowhere to type.
 
 ## [6.3.2] - 2026-12-26
 
