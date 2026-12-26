@@ -172,6 +172,15 @@ gate_install() {
 		echo "gate.sh install: $project isn't a dridock project (no .dridock/config.yml)." >&2
 		return 2
 	fi
+	# The Mac's own tools first, whatever this account's PATH prefers: a run that
+	# leans on Homebrew's or MacPorts' GNU tools says nothing about a stock Mac
+	# (#178). docker, colima and bun aren't in these directories, so they still
+	# come from the caller's PATH.
+	local tool tools=""
+	PATH="${GATE_STOCK_PATH:-/usr/bin:/bin:/usr/sbin:/sbin}:$PATH"; export PATH; hash -r
+	for tool in bash stat sed find docker colima bun; do
+		tools="$tools $(command -v "$tool" || echo "$tool:MISSING")"  # swallow-ok: the miss is what gets reported
+	done
 	gate_tree
 	if [ "$GATE_FAIL" -gt 0 ]; then
 		gate_bad "not installing: the checkout has the problems above"
@@ -180,6 +189,7 @@ gate_install() {
 	version="$(cat "$GATE_ROOT/VERSION")"
 	echo
 	echo "**Install** of $version on macOS $(sw_vers -productVersion), $(uname -m), as $(id -un)"
+	gate_note "tools used:$tools"
 	log="$(mktemp "${TMPDIR:-/tmp}/gate-install.XXXXXX")" || { gate_bad "mktemp failed"; return; }
 	echo "gate.sh: running ./install.sh; full output in $log" >&2
 	rc=0

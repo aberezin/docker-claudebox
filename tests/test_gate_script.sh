@@ -79,7 +79,7 @@ gate() {
     while [ "$1" != -- ]; do env+=("$1"); shift; done; shift
     rc=0
     out="$(env -u DRIDOCK_INSTALL_DIR -u DRIDOCK_BIN_NAME -u DRIDOCK_IMAGE_NAME -u DRIDOCK_INFRA_PROFILE \
-        PATH="$stub:$PATH" HOME="$home" TMPDIR="$tmp/$n" GATE_ROOT="$fx" FAKE_IMG="$img" FAKE_CALLS="$tmp/$n/calls" \
+        PATH="$stub:$PATH" GATE_STOCK_PATH="$stub" HOME="$home" TMPDIR="$tmp/$n" GATE_ROOT="$fx" FAKE_IMG="$img" FAKE_CALLS="$tmp/$n/calls" \
         ${env[@]+"${env[@]}"} "$BASH" "$REPO/gate.sh" "$@" 2>&1)" || rc=$?
 }
 # red <name> <text the report must contain after a FAIL>
@@ -128,6 +128,12 @@ grep -q 'key answer: \[\]$' "$tmp/$n"/gate-install.* \
 fixture; gate -- install
 [ "$rc" -eq 0 ] && [[ "$out" == *"not checked: a project restart"* ]] && ! grep -q down "$tmp/$n/calls" \
     && ok "install: without --project nothing is restarted, and it says so" || bad "no project (rc=$rc): $out"
+
+# #178: an account whose PATH puts other tools first must not decide the result.
+fixture; mkdir "$tmp/$n/gnu"; printf '%s\n' '#!/usr/bin/env bash' 'echo WRONG-TOOL; exit 1' > "$tmp/$n/gnu/sw_vers"; chmod +x "$tmp/$n/gnu/sw_vers"
+gate PATH="$tmp/$n/gnu:$stub:$PATH" -- install
+[ "$rc" -eq 0 ] && [[ "$out" != *WRONG-TOOL* && "$out" == *"tools used: "*"$stub/docker"* ]] \
+    && ok "install: the system's own tools win over the account's, and are listed (#178)" || bad "PATH order (rc=$rc): $out"
 
 fixture; gate FAKE_OS=Linux -- install
 [ "$rc" -eq 2 ] && [[ "$out" == *"macOS only"* ]] && ok "install: refuses to run anywhere but macOS" || bad "linux (rc=$rc): $out"
