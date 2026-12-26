@@ -7,6 +7,8 @@
  * On macOS the usual cause of the second is the Local Network permission, which
  * is per app. Apple's TN3179 exempts Terminal and SSH sessions; third-party
  * terminals such as iTerm2 need it, and a macOS upgrade can leave it off.
+ * iTerm2 runs its shells under a separate server that outlives the app, so a
+ * quit alone leaves them as they were; ending the session works (#175).
  */
 export function vmUnreachableLines(profile: string, address: string, platform: string = process.platform): readonly string[] {
   if (address === "") {
@@ -17,6 +19,7 @@ export function vmUnreachableLines(profile: string, address: string, platform: s
     lines.push(
       "   Most likely macOS is blocking this terminal app: System Settings > Privacy & Security >",
       "   Local Network, switch the app on, then quit and reopen it. (Apple's Terminal is always allowed.)",
+      "   In iTerm2, close its open windows too: their shells survive a quit and stay blocked.",
     );
   }
   return lines;

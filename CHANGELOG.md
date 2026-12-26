@@ -28,6 +28,13 @@ Format roughly follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- **The Local Network warning now covers iTerm2's surviving shells (#175).** `dridock start`, `ip`
+  and `net` said to switch the terminal app on, then quit and reopen it. iTerm2 keeps its shells
+  running through a quit, and those stay blocked, so the advice could look like it hadn't worked.
+  The warning now says to close the open windows too.
+
 ## [6.3.0] - 2026-12-25
 
 Not breaking. The ones you will notice: `dridock start` keeps a working VM address, and warns you,
