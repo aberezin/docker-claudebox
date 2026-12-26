@@ -14,7 +14,9 @@
 # nothing here deletes anything in the checkout.
 #
 # `install --project` runs `dridock down` in DIR, which stops a session running
-# there, then one headless prompt, which needs that project's Claude login.
+# there, then one headless prompt, which needs that project's Claude login. The
+# prompt starts a new session, and the next `dridock start` there may continue
+# that one: use a project whose conversation you don't need.
 #
 # Works under macOS's /bin/bash 3.2 and BSD tools. tests/test_gate_script.sh
 # sources this file and runs it against stub docker, dridock and install.sh.

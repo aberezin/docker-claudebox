@@ -455,7 +455,10 @@ still needs its sign-off before its owner merges it.
 > evidence as one block to post. `bash gate.sh tree` checks a checkout for what breaks or
 > pollutes a build and no diff shows; `bash gate.sh install --project DIR` (macOS) installs,
 > checks both images against the checkout, restarts that project and checks its VM's copy
-> too. **Until the trial is done, everything below still applies, and Alan's run is still
+> too. A green restart means the refresh of that VM's image worked. It doesn't mean the VM was
+> current before: `down` and start repair a stale one first (Arfy tampered with one to see). Use
+> a project whose conversation you don't need: it sends one prompt, in a new session, and the
+> next `dridock start` there may continue that one. **Until the trial is done, everything below still applies, and Alan's run is still
 > required.**
 
 **Since #137 (Alan's option B, the middle path):** a branch that touches the build path
