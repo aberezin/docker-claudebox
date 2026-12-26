@@ -449,6 +449,13 @@ still needs its sign-off before its owner merges it.
 
 ### The install gate — Alan runs `./install.sh` from his Mac shell
 
+> **On trial (#177):** `gate.sh` runs this gate with nobody at the keyboard and prints its
+> evidence as one block to post. `bash gate.sh tree` checks a checkout for what breaks or
+> pollutes a build and no diff shows; `bash gate.sh install --project DIR` (macOS) installs,
+> checks both images against the checkout, restarts that project and checks its VM's copy
+> too. **Until the trial is done, everything below still applies, and Alan's run is still
+> required.**
+
 **Since #137 (Alan's option B, the middle path):** a branch that touches the build path
 needs this run **before it merges into the version branch**; every other change,
 baked files included, is checked once, at release, on the version branch tip (see

@@ -28,6 +28,13 @@ Format roughly follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- **`gate.sh`: the release gate, scripted (#177).** For working on dridock itself, not for using
+  it. It checks a checkout for files that would break or pollute an image build, runs
+  `./install.sh` with nobody at the keyboard, compares both images with the checkout, restarts a
+  project, and prints the evidence as one block. On trial: the documented gate hasn't changed yet.
+
 ### Fixed
 
 - **Five tests now work with a stock Mac's own tools (#178).** Two used options Apple's `stat` and
