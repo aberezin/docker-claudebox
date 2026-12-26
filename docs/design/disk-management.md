@@ -100,9 +100,14 @@ vm:
   actually used, so an image-heavy project can safely go higher. Projects bootstrapped with
   dridock 4.0 to 6.3.3 may have `disk: 60GiB` written in their file (#183); it stays until you
   change it.
-- **Growing the disk needs a VM recreate** — Colima sizes the disk at VM creation.
-  Change `vm.disk`, then `dridock down` and start again (a bigger `disk:` on an
-  existing VM is not applied live).
+- **To grow it:** raise `vm.disk`, then `dridock down` and start again. Images and containers
+  survive; the VM isn't recreated (measured on macOS with colima 0.10.3, 20 to 25GiB, #183).
+- **It only grows.** Colima ignores a smaller value without saying so, and `colima list` then
+  shows the size you asked for, not the size the disk has.
+- **To check the real size,** run `df -h /` in the claudebot's container, or
+  `df -h /var/lib/docker` in the VM. `vm.disk` sizes a separate disk that holds everything
+  Docker stores, the containers' own `/` included. The VM's `/` is a fixed 20GiB boot disk, so
+  `df -h /` run in the VM never changes.
 - The `cb-infra` image-store VM is separate (`DRIDOCK_INFRA_DISK`, install-time only,
   default 40) and is not where your build churn lands — that's your project VM.
 
